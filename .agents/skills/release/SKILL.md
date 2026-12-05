@@ -21,3 +21,9 @@ Require explicit user confirmation before creating any release tag, pushing a ta
 After appropriate confirmation use the existing release workflow; never move/reuse a published tag, rebuild a published release, or force push. Stop and report CI/attestation/checksum failure. `tools/publish_pages.sh` force-pushes gh-pages and publishes a site: do not run it as part of this skill; site deployment needs a separate request. Do not use upstream project URLs as this fork's release destination.
 
 Keep logs under ignored build output, show only relevant diagnostics, respect sandbox approvals. Report prepared paths, version/source, validation and approval/publish status briefly.
+
+## Usage report
+
+Include local usage accounting in the final response. Run `/Users/xb/.local/bin/codex-usage last --skill release`; if sandbox database access fails, use the normal approval mechanism. Report measured tokens (including cached input), estimated API-equivalent cost and observed 5-hour/weekly quota changes when available. Quota changes are account-wide observations, potentially including concurrent activity, not isolated skill consumption.
+
+Verify the invocation covered by the result. The current turn may not be finalized until after the final response: label an earlier result as the last recorded execution, and state when current usage is pending or unavailable. Never attribute old figures to the current invocation or invent missing values. If a final-response restriction elsewhere in this skill lists fields, the usage report is an additional required field.

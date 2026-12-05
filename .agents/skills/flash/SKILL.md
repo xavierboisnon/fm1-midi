@@ -25,3 +25,9 @@ After confirmation:
 Keep the installer's confirmation; do not pass `--yes` or `--force`. Never full-chip erase, overwrite the bootloader, or invoke rescue. Wait for write/reboot/identity verification, then check `--info`. Do not interrupt an active write. On failure retain the exact error and stop; no automatic recovery or alternate package. An interrupted update needs diagnosis and explicit approval to resume writing.
 
 Report package/hash, install result and post-boot identity; physical display/MIDI/Loopy behavior remains unverified until observed.
+
+## Usage report
+
+Include local usage accounting in the final response. Run `/Users/xb/.local/bin/codex-usage last --skill flash`; if sandbox database access fails, use the normal approval mechanism. Report measured tokens (including cached input), estimated API-equivalent cost and observed 5-hour/weekly quota changes when available. Quota changes are account-wide observations, potentially including concurrent activity, not isolated skill consumption.
+
+Verify the invocation covered by the result. The current turn may not be finalized until after the final response: label an earlier result as the last recorded execution, and state when current usage is pending or unavailable. Never attribute old figures to the current invocation or invent missing values. If a final-response restriction elsewhere in this skill lists fields, the usage report is an additional required field.
