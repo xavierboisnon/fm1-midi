@@ -39,6 +39,85 @@ Lire depuis l'appareil en présence de modifications demande confirmation. Une d
 
 JSON : `fm1-midi-configuration`, version 2, maximum 64 Kio. Les fichiers d'encodeurs version 1 sont importables, avec actions CTL par défaut ; leur nom doit tenir dans 16 caractères ASCII. Aucune troncature silencieuse. Les réglages généraux CTL-1 et les valeurs MIDI courantes ne passent pas dans ce format ; le canal Général dépend donc toujours de l'appareil de destination.
 
+## Éditeur autonome sur iPad : transfert, mise à jour et lancement
+
+Le Mac sert à compiler et transférer les fichiers de l’éditeur. Ensuite, a-Shell sert ces fichiers localement sur l’iPad et MIDIWeb Browser ouvre l’interface avec accès MIDI. Aucun serveur sur le Mac ni hébergement externe n’est nécessaire pendant l’utilisation. Ce paquet contient seulement l’éditeur, sans émulateur ni firmware.
+
+**État au 2026-12-05 : [U]** créer un fichier dans Documents a rendu le dossier a-Shell visible dans Fichiers chez l’utilisateur. **[C]** L’éditeur compilé contient `index.html`, `app.js` et `app.css`. **[H]** Le parcours complet sur iPad, notamment lecture/écriture/relecture SysEx avec le FM-1, reste à confirmer ; le dépannage du dossier ne prouve pas la validation MIDI.
+
+### 1. Préparer l’iPad une première fois
+
+Installer [a-Shell](https://apps.apple.com/us/app/a-shell/id1473805438) et la dernière version de [MIDIWeb Browser](https://apps.apple.com/us/app/midiweb-browser/id6757226617). Utiliser MIDIWeb pour l’éditeur : Safari sur iPad ne fournit pas l’API Web MIDI nécessaire.
+
+Dans a-Shell, créer un fichier pour rendre son dossier Documents visible dans Fichiers :
+
+```sh
+touch ~/Documents/test.txt
+```
+
+Revenir dans **Fichiers → Explorer → Sur mon iPad** : le dossier **a-Shell** doit apparaître. Dans le terminal, `~/Documents` correspond au contenu de ce dossier, pas au dossier Documents d’iCloud Drive. **[U]** Cette manipulation a résolu l’absence du dossier dans Fichiers, alors que le sélecteur `pickFolder` le montrait déjà. Le mécanisme interne de cet affichage n’a pas été vérifié.
+
+### 2. Compiler et préparer la mise à jour sur le Mac
+
+Depuis la racine du dépôt `fm1-ctl`, avec les dépendances npm déjà installées :
+
+```sh
+npm --prefix editor run build
+python3 - <<'PY'
+from pathlib import Path
+from zipfile import ZipFile, ZIP_DEFLATED
+
+source = Path('editor/dist')
+archive = Path('app/build/fm1-ipad.zip')
+archive.parent.mkdir(parents=True, exist_ok=True)
+with ZipFile(archive, 'w', ZIP_DEFLATED) as package:
+    for name in ('index.html', 'app.js', 'app.css'):
+        package.write(source / name, 'fm1-ipad/editor/' + name)
+print(archive.resolve())
+PY
+```
+
+Le ZIP est recréé à chaque exécution. Le build web/WASM et le build firmware ne sont pas nécessaires pour cette mise à jour de l’éditeur.
+
+### 3. Transférer ou remplacer les fichiers sur l’iPad
+
+1. Transférer `app/build/fm1-ipad.zip` du Mac vers l’iPad par AirDrop ou iCloud Drive, puis retrouver l’archive dans Fichiers.
+2. Pour une mise à jour, exporter d’abord tout brouillon à conserver avec **Exporter JSON** dans l’éditeur. Arrêter le serveur a-Shell avec **Ctrl+C** s’il tourne.
+3. Toucher le ZIP dans Fichiers pour le décompresser. Le dossier obtenu doit contenir `editor`, qui contient les trois fichiers `index.html`, `app.js` et `app.css`.
+4. Au premier transfert, déplacer le dossier décompressé dans **Sur mon iPad → a-Shell** et le nommer **fm1-ipad**.
+5. Pour une mise à jour, remplacer les trois fichiers dans **a-Shell → fm1-ipad → editor** par ceux de la nouvelle archive. Choisir **Remplacer** si Fichiers le demande. Conserver le même chemin : ne pas créer `fm1-ipad/fm1-ipad/editor` ni utiliser un dossier suffixé `fm1-ipad 2` pour le lancement.
+
+Le résultat attendu est `~/Documents/fm1-ipad/editor/index.html`, avec `app.js` et `app.css` à côté. Cette copie met à jour l’interface ; elle n’envoie aucune configuration et ne modifie pas le firmware du FM-1.
+
+### 4. Lancer l’éditeur sur l’iPad
+
+Dans a-Shell :
+
+```sh
+cd ~/Documents/fm1-ipad
+ls editor
+python3 -m http.server 8000 --bind 127.0.0.1
+```
+
+`ls editor` doit afficher les trois fichiers. Laisser le serveur tourner et garder **a-Shell et MIDIWeb visibles côte à côte** pour éviter que la mise en arrière-plan suspende le serveur. Dans la barre d’adresse de MIDIWeb, ouvrir :
+
+```text
+http://localhost:8000/editor/
+```
+
+Ici, `localhost` désigne l’iPad lui-même. Après une mise à jour, recharger la page dans MIDIWeb avant de reconnecter le MIDI. Après fermeture ou suspension d’a-Shell, relancer le serveur si la page ne répond plus. **Ctrl+C** arrête le serveur ; les fichiers restent sur l’iPad pour le prochain lancement. Une fois les applications et les fichiers installés, ce parcours local ne nécessite pas Internet.
+
+### 5. Connecter le FM-1 et vérifier les transferts
+
+1. Brancher le FM-1 en USB à l’iPad avec un câble de données et, si nécessaire, l’adaptateur adapté à l’iPad.
+2. Dans l’éditeur ouvert dans MIDIWeb, toucher **Autoriser MIDI USB / Bluetooth / SysEx** et accepter l’autorisation demandée.
+3. Choisir le FM-1 en **Entrée MIDI** et en **Sortie MIDI**, puis toucher **Connecter**. Ne pas choisir le simulateur.
+4. Toucher **Lire depuis le FM-1**, attendre **Configuration lue depuis le FM-1.**, puis **Exporter JSON** pour conserver une copie.
+5. Pour vérifier l’écriture, changer uniquement le nom d’un encodeur. Relâcher les commandes et arrêter séquenceur/macros avant de toucher **Envoyer la configuration**.
+6. Attendre **Configuration envoyée, sauvegardée et relue.**, puis vérifier le nom sur le FM-1. Si un transfert échoue, relever le message exact ; après un envoi incertain, relire la configuration avant de renvoyer.
+
+La lecture, l’écriture et la relecture matérielles sur iPad restent **[H]** tant que leurs résultats n’ont pas été rapportés. La fiche de MIDIWeb mentionne des corrections pour les sites HTTP locaux et le SysEx du FM-1 ; cela ne valide pas à elle seule notre protocole de configuration.
+
 ## USB vers iPad, éditeur sur Mac par Bluetooth
 
 Le build Bluetooth `app/build/ctl.fwsc` avec transport de configuration BLE a été installé sur le FM-1 le 2026-12-05 : écriture et redémarrage réussis, identité USB `FM-1_600` vérifiée. Le parcours Bluetooth ci-dessous reste à valider physiquement. La variante `ctl-usb.fwsc` ne contient pas la radio.
