@@ -11,6 +11,10 @@
 
 Les deux onglets doivent partager le même protocole, hôte et port. Le câble MIDI simulé utilise le `BroadcastChannel` de fm1-base ; il reste dans le navigateur, sans permission MIDI ni appareil physique. **[V-test]** Le test Chromium parcourt ces étapes avec le firmware WASM réel.
 
+## Aide intégrée
+
+L’onglet **Aide** explique les réglages avec un parcours de démarrage et des exemples d’accélération et d’interpolation. Les boutons **?** près des champs expliquent CC, canal, mode, accélération, interpolation, feedback, comportement, LED et délais. Survolez-les ou cliquez dessus ; au clavier, utilisez Tab puis Entrée. Les aides ne modifient pas le brouillon.
+
 ## Créer vos commandes
 
 Choisissez une banque A–D. Chaque encodeur possède nom ASCII de 8 caractères, CC 0–119, canal Général ou 1–16, mode absolu ou deux encodages relatifs. Le canal Général suit ALGORITHM. En relatif, +1/−1 produit 65/63 (offset 64) ou 1/127 (complément à deux) ; l'écran indique le mouvement, pas une position inventée.

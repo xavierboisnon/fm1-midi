@@ -13,6 +13,10 @@ Preuves : **[C]** code ; **[T]** test observé ; **[F]** fichier utilisateur ins
 - 4 profils A/B, projet natif v5, migrations 2/3/4 avec padding réel ; codec FMC2 et transferts SysEx validés avant activation.
 - Éditeur React/TypeScript : brouillons, JSON, lecture/écriture/relecture, profils, ports explicites, gestion des conflits/déconnexion ; simulateur MIDI virtuel et Web MIDI. Guide : [EDITOR.md](EDITOR.md).
 
+## Aide de l’éditeur [C/T]
+
+Onglet Aide en français (démarrage, exemples accélération/interpolation, glossaire MIDI, boutons/macros/profils) et infobulles contextuelles ouvrables au survol, au clic et au clavier. Sources : `editor/src/main.tsx`, `style.css` ; guide : [EDITOR.md](EDITOR.md#aide-intégrée). **[T]** Typecheck, 3 tests de modèle et build éditeur réussis le 2026-12-05 ; fichiers servis dans `app/build/emu/editor` reconstruits. **[H]** Rendu navigateur, tactile et lecteur d’écran non vérifiés ; prochain contrôle : recharger `/editor/` puis essayer Aide et les boutons ?. Aucun firmware modifié ni flash effectué.
+
 ## Ajout en cours : édition par BLE, USB musical conservé
 
 **[U]** L’utilisateur a installé un build sur son FM-1 : commandes Loopy fonctionnelles, puis feedback LED confirmé fonctionnel après vérification de configuration. Le package exact et les versions iPadOS/Loopy ne sont pas relevés. Cet essai précède l’installation BLE décrite ci-dessous.
