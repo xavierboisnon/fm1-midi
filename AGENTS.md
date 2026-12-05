@@ -62,3 +62,12 @@ The following describes the user's device, as reported by the user; it has not b
 - Prefer incremental, testable changes.
 - Reuse existing fm1-base components through their platform interfaces.
 - Distinguish code-verified facts, observed test results, user-reported hardware information, and assumptions.
+
+## Persistent Project Memory (Codex and Claude Code)
+
+- Start with this file, `git status --short`, then `docs/PROJECT_STATE.md`. It is the compact handoff: current implementation, active work, known limits, last validation and resume commands. Check freshness; reported tests are not proof for later source changes.
+- Read only task-relevant sections of `docs/ARCHITECTURE.md` (modules, entry points, paths), `docs/DECISIONS.md` (rationale/constraints) and `docs/ROADMAP.md` (remaining proposals). Consult source with targeted searches before edits; avoid repository-wide rediscovery or repeatedly loading all documentation.
+- After significant work, update PROJECT_STATE with the resulting state, next concrete step, blockers and tests actually run/skipped. Update ARCHITECTURE for structural changes, DECISIONS for adopted choices and ROADMAP for remaining work. Replace stale statements instead of appending session transcripts.
+- Preserve evidence labels: [C] verified code, [T] observed test, [F] inspected user file, [U] user report, [H] unverified, [P] proposed. Discussions about more banks, one profile or remote bank selection are not implementation or approval.
+- Keep each fact in its owning document and link to it. Include useful symbols/paths; do not copy source, logs, private exports or credentials into memory. Generated reports may be absent on another machine; record concise validation evidence in PROJECT_STATE.
+- `CLAUDE.md` is only an entry-point pointer to this shared documentation; do not maintain a second competing memory. User requests take precedence; memory never authorizes hardware flash or external operations by itself.

@@ -1,0 +1,48 @@
+# État du projet — point de reprise
+
+Mis à jour le **2026-12-05**. Implémentation de référence : `c05ed49`, poussée sur `origin/main` (`xavierboisnon/fm1-midi`) ; `upstream` = `charlesvestal/fm1-ctl`. Vérifier `git status` à chaque reprise : cette mémoire n'affirme pas que le dossier est propre.
+
+Preuves : **[C]** code ; **[T]** test observé ; **[F]** fichier utilisateur inspecté ; **[U]** déclaration utilisateur ; **[H]** non validé ; **[P]** proposition. Ne pas transformer une discussion en fonctionnalité acquise.
+
+## Livré [C/T]
+
+- 4 banques × 4 encodeurs, CC 0–119, canal Général ou 1–16, noms ASCII 8 caractères ; absolu, relatif offset 64 et complément à deux. SELECT/FX changent de banque par défaut.
+- Accélération CTL/douce/désactivée ; interpolation absolue 0–2 000 ms, coalescée à 10 ms ; feedback configurable, banques inactives comprises.
+- 27 touches et boutons : CC/Note momentané ou toggle, PC, macro, banque, profil, désactivé ou CTL original. HOME/REC réservés ; canal/numéro capturés pour le relâchement.
+- LEDs auto/off/on/feedback ; 4 macros de 8 étapes CC/Note/PC, délais cumulés ≤30 s, une active, remplacement/panic/libération des notes et arrêt de sécurité après 31 s.
+- 4 profils A/B, projet natif v5, migrations 2/3/4 avec padding réel ; codec FMC2 et transferts SysEx validés avant activation.
+- Éditeur React/TypeScript : brouillons, JSON, lecture/écriture/relecture, profils, ports explicites, gestion des conflits/déconnexion ; simulateur MIDI virtuel et Web MIDI. Guide : [EDITOR.md](EDITOR.md).
+
+## Travail en cours : préparation de Loopy Pro
+
+**[U]** Usage prévu : USB vers iPad, Loopy Pro annoncé à jour et iPadOS version précédente ; versions exactes à relever. Aucun accès direct à l'iPad dans cette session.
+
+**[F]** Exports inspectés en lecture seule : `~/Downloads/Clammy Gum.lpproj` et `Clammy Gum 2.lpproj`. ZIP avec SQLite/JSON, donc analysables. Mapping observé : Launchkey Note 60/canal 10 → bouton #54 → lecture/arrêt boucle #8. Chemins JSON, paramètres et différences annexes : [ARCHITECTURE.md](ARCHITECTURE.md#exports-loopy-inspectés-f).
+
+**Prochaine entrée attendue [U]** : export avec un encodeur CC associé au volume d'une boucle. **[P/H]** Préparer ensuite une copie configurée et valider son import ; port FM-1, mapping continu et feedback restent non validés. Aucun générateur Loopy implémenté. Garder les exports privés et intacts.
+
+## Dernière validation connue [T]
+
+Au 2026-12-05 : **34 groupes applicatifs réussis**, incluant simulations OTA/update-loader ; typecheck/build React et parcours Chromium deux onglets → SysEx → WASM → relecture, CC/Note, profil, conflit et déconnexion réussis. L'audit initial fm1-base comptait séparément 193 groupes réussis ; il n'a pas été rejoué pour chaque modification.
+
+SDK/toolchain épinglés récupérés **avec autorisation**, sous `base/.toolchain/` ; packages USB/BLE compilés via Docker isolé, contrôles mémoire/registres réussis. Détails et empreintes : `app/build/BUILD-REPORT.md`, `SHA256SUMS` ; journaux `final-tests.log`, `final-browser.log`, `hardware-usb.log`, `hardware-ble.log`. Artefacts ignorés, éventuellement absents dans un clone neuf. Ces résultats valent pour la source testée, pas pour de futurs changements.
+
+## Limites / non validé [C/H]
+
+- Aucun flash ni essai FM-1/iPad réalisé ; bootloader/BSP non modifiés. Matériel rapporté et règles impératives : `AGENTS.md` ; backup : [BACKUP.md](BACKUP.md).
+- SELECT/ALGORITHM/PRESET/MASTER restent CTL ; pas de pickup MASTER, sélection de banque par MIDI entrant ou synchronisation automatique Loopy.
+- Feedback commun aux ports par canal/message, thru CTL conservé ; pas de couleurs LED arbitraires. Autosave CTL des valeurs reçues encore présent.
+- `plat_midi_out_link()` signale une nouvelle connexion USB, pas un débranchement immédiat ni une perte BLE. Livraison des Note Off sous coupure/saturation, débit réel, piles, LCD et pauses flash à tester.
+- Plus de banques et profil unique ont seulement été discutés. Ne pas réserver CC 119 : c'était un exemple de commande distante, non décidé/implémenté.
+
+## Reproduire sans réexplorer
+
+Depuis la racine, avec dépendances déjà installées :
+
+```sh
+AC79_SDK="$PWD/base/.toolchain/ac79-sdk" EM_CACHE="$PWD/app/build/emscripten-cache" PYTHON=.venv/bin/python sh tests/run_tests.sh
+npm --prefix editor run build
+.venv/bin/python -m http.server 8000 --bind 127.0.0.1 --directory app/build/emu
+```
+
+Émulateur `/`, **Switch on**, éditeur `/editor/`, même origine ; recharger sans cache après rebuild. Test navigateur : `CHROME_BIN='/chemin/vers/Chrome' node tests/host/editor_browser_test.mjs` (serveur/profil temporaires). Build matériel : définir aussi `JIELI_TOOLCHAIN="$PWD/base/.toolchain/jieli/toolchain"`, `FM1B_ISOLATE=1`, puis `PYTHON=.venv/bin/python ./build.sh` ou `--no-ble`. Autorisations externes selon `AGENTS.md`. Préparation des dépendances/détails : [../BUILDING.md](../BUILDING.md).
