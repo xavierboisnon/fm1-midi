@@ -6,7 +6,9 @@
  * Ctl's checks: voices sound view setup_pg touch last_vel at chan vel octave program synth_program dirty sustain
  * sus_lock playing bank tempo arp scale track patN muteN ccN valN, and clocks_out notes_out notes_on (since the
  * script's last "out"). Its command: fixed (Touch off: the keys at the fixed velocity, no aftertouch; Touch is on
- * by default, and scenarios about the notes tap too quickly to be sensed). */
+ * by default, and scenarios about the notes tap too quickly to be sensed).
+ * assign BANK KNOB CC CHANNEL NAME configures one encoder (zero-based bank/knob, channel 0 global or 1..16,
+ * a single ASCII token up to eight characters; '-' clears the name). legacy_project writes a format-2 fixture. */
 
 /* ------------------------------------------------------------ checks --- */
 static int out_count(int what)           /* since the script's last "out": 0 clocks, 1 note-ons, 2 notes still on */
@@ -117,13 +119,35 @@ static void run_ms(uint32_t ms);
 int app_host_cmd(const char *cmd, const char *a, const char *b, const char *c, const char *d)
 {
     (void)a, (void)b, (void)c, (void)d;
-#if PLAT_SMK37
+    if (!strcmp(cmd, "control_mode")) {
+        int bank, knob, mode;
+        char extra;
+        if (sscanf(plat_host_line, "%*s %d %d %d %c", &bank, &knob, &mode, &extra) != 3 ||
+            !control_index_valid(bank, knob))
+            return 0;
+        return control_configure_mode(bank, knob, proj.cc[bank][knob], proj.controls[bank][knob].channel,
+                                      proj.controls[bank][knob].name, mode) == 0;
+    }
+    /* Test-only configuration entry point; bank/knob are zero-based, channel 0 follows global. */
+    if (!strcmp(cmd, "assign")) {
+        int bank, knob, ccnum, channel;
+        char name[CONTROL_NAME_MAX + 1], extra;
+        if (sscanf(plat_host_line, "%*s %d %d %d %d %8s %c", &bank, &knob, &ccnum, &channel, name, &extra) != 5)
+            return 0;
+        return control_configure(bank, knob, ccnum, channel, !strcmp(name, "-") ? "" : name) == 0;
+    }
     if (!strcmp(cmd, "legacy_project")) {
-        if (plat_store_save(OBJ_PROJ, &proj, sizeof proj - sizeof proj.smk) != 0)
+        project_t old = proj;
+        old.format = 2;
+#if PLAT_SMK37
+        uint32_t size = __builtin_offsetof(project_t, smk);
+#else
+        uint32_t size = (__builtin_offsetof(project_t, controls) + 3u) & ~3u;
+#endif
+        if (plat_store_save(OBJ_PROJ, &old, size) != 0)
             return 0;
         return 1;
     }
-#endif
     if (!strcmp(cmd, "fixed")) {         /* the keys at the fixed velocity, no aftertouch */
         proj.touch = 0;
         proj.at_mode = AT_OFF;
@@ -152,5 +176,57 @@ void app_speak_dump(void) { speak_dump(); }
 #ifdef PLAT_WEB
 #undef __attribute__
 __attribute__((used, visibility("default"))) uint32_t web_voices(void) { return gm_voices; }   /* for the tests */
+/* Bounded configuration bridge for emulator clients; no USB or hardware access. */
+static char web_control_name_buf[CONTROL_NAME_MAX + 1];
+static uint8_t web_control_profile_buf[CONTROL_PROFILE_BYTES];
+__attribute__((used, visibility("default"))) uint8_t *web_control_profile(void) { return web_control_profile_buf; }
+__attribute__((used, visibility("default"))) int web_control_import(void)
+{
+    int rc = controls_import(web_control_profile_buf, sizeof web_control_profile_buf);
+    if (!rc) {
+        set_view(V_PLAY);
+        ui.dirty = 0;
+    }
+    return rc;
+}
+__attribute__((used, visibility("default"))) char *web_control_name(void) { return web_control_name_buf; }
+__attribute__((used, visibility("default"))) int web_control_configure(int bank, int knob, int ccnum, int channel)
+{
+    return control_configure(bank, knob, ccnum, channel, web_control_name_buf);
+}
+__attribute__((used, visibility("default"))) int web_control_read(int bank, int knob)
+{
+    if (!control_index_valid(bank, knob))
+        return -1;
+    memcpy(web_control_name_buf, proj.controls[bank][knob].name, sizeof web_control_name_buf);
+    return proj.cc[bank][knob] | (int)proj.controls[bank][knob].channel << 8 | (int)proj.control_modes[bank][knob] << 16;
+}
+__attribute__((used, visibility("default"))) int web_control_configure_mode(int bank, int knob, int ccnum, int channel, int mode)
+{
+    return control_configure_mode(bank, knob, ccnum, channel, web_control_name_buf, mode);
+}
+__attribute__((used, visibility("default"))) int web_control_bank(int bank)
+{
+    if (bank >= 0 && bank < NBANKS) {
+        set_view(V_PLAY);
+        bank_to(bank);
+        ui.act_t = plat_ms();
+    }
+    return proj.bank;
+}
+__attribute__((used, visibility("default"))) int web_control_save(void)
+{
+    int rc = project_save();
+    if (!rc)
+        ui.dirty = 0;
+    return rc;
+}
+__attribute__((used, visibility("default"))) uint32_t web_control_event_sequence(void) { return control_activity.sequence; }
+__attribute__((used, visibility("default"))) uint32_t web_control_event_packet(void) { return control_activity.packet; }
+__attribute__((used, visibility("default"))) uint32_t web_control_event_info(void)
+{
+    return control_activity.bank | (uint32_t)control_activity.knob << 8 | (uint32_t)control_activity.mode << 16 |
+           (uint32_t)(uint8_t)control_activity.delta << 24;
+}
 #define __attribute__(x)
 #endif

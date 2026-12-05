@@ -4,6 +4,9 @@
  * the glue between fm1-base's contract (app.h) and Ctl's parts: the settings (project.c), the engine (engine.c), the
  * UI (ui.c) and the GM synth (dsp/gm.c, its own -O2 unit). */
 #include "project.c"
+#include "controls.c"
+#include "advanced.c"
+#include "configuration.c"
 #include "engine.c"
 #include "ui.c"
 
@@ -38,6 +41,8 @@ static uint8_t synth_ok;
 void app_init(void)
 {
     project_load();                      /* defaults when nothing (or another format) is saved */
+    controls_reset();                    /* movement indicators are runtime state, not saved positions */
+    advanced_reset();
     if (!synth_ok)
         synth_ok = gm_init() == 0;       /* the onboard GM synth, once */
 }
@@ -50,7 +55,7 @@ void app_render(int32_t *lr, uint32_t n, uint32_t gain_q12)
 }
 void app_quiet(int32_t *lr, uint32_t n) { gm_skip(lr, n); }
 void app_overload(void) { gm_overload(); }
-void app_panic(void) { gm_panic(); }
+void app_panic(void) { advanced_panic(); gm_panic(); }
 void app_tick(void)
 {
     in_tick = 1;

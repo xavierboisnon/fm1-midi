@@ -2,3 +2,5 @@ build/
 .DS_Store
 __pycache__/
 *.o
+node_modules/
+editor/dist/

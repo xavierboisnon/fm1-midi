@@ -3,6 +3,7 @@
 /* Ctl settings: one flash object (OBJ_PROJ). Settings of another format, or none, give the defaults.
  * Part of the unity build, after app.h. */
 project_t proj;
+_Static_assert(sizeof(project_t) <= PLAT_STORE_MAX, "project must fit one transactional store object");
 
 /* the knob banks: A filter cutoff, resonance, modulation, volume; B attack, release, decay, vibrato;
  * C and D the general-purpose controllers 16-23 */
@@ -71,33 +72,47 @@ void project_defaults(void)
     }
 }
 
-static int project_valid(void)
+int project_valid(const project_t *p)
 {
     int b, k;
-    if (proj.magic != PROJ_MAGIC || proj.format != PROJ_FORMAT)
+    if (p->magic != PROJ_MAGIC || p->format != PROJ_FORMAT)
         return 0;
-    if (proj.chan > 15u || proj.vel < 1u || proj.vel > 127u || proj.octave < -3 || proj.octave > 3 ||
-        proj.program > 127u || proj.bank >= NBANKS || proj.root > 11u || proj.scale >= NSCALES ||
-        proj.human > 40u || proj.tempo < 40u || proj.tempo > 240u || proj.clock >= NCLK || proj.arp_on > 1u ||
-        proj.arp_mode >= NARP || proj.arp_rate >= NRATE || proj.arp_oct < 1u || proj.arp_oct > 3u ||
-        proj.arp_latch > 1u || proj.seq_ch > 15u || proj.master_cc > 119u || proj.glow > 2u ||
-        proj.sound >= NSOUND || proj.in_mute > 1u || proj.touch > 1u || proj.at_mode >= NAT ||
-        proj.vel_curve < -5 || proj.vel_curve > 5 || proj.at_sens < -5 || proj.at_sens > 5)
+    if (!advanced_valid(&p->advanced))
+        return 0;
+    if (p->chan > 15u || p->vel < 1u || p->vel > 127u || p->octave < -3 || p->octave > 3 ||
+        p->program > 127u || p->bank >= NBANKS || p->root > 11u || p->scale >= NSCALES ||
+        p->human > 40u || p->tempo < 40u || p->tempo > 240u || p->clock >= NCLK || p->arp_on > 1u ||
+        p->arp_mode >= NARP || p->arp_rate >= NRATE || p->arp_oct < 1u || p->arp_oct > 3u ||
+        p->arp_latch > 1u || p->seq_ch > 15u || p->master_cc > 119u || p->glow > 2u ||
+        p->sound >= NSOUND || p->in_mute > 1u || p->touch > 1u || p->at_mode >= NAT ||
+        p->vel_curve < -5 || p->vel_curve > 5 || p->at_sens < -5 || p->at_sens > 5)
         return 0;
     for (b = 0; b < NBANKS; b++)
         for (k = 0; k < NKNOBS; k++)
-            if (proj.cc[b][k] > 119u || proj.val[b][k] > 127u)
+            if (p->cc[b][k] > 119u || p->val[b][k] > 127u)
                 return 0;
+    for (b = 0; b < NBANKS; b++)
+        for (k = 0; k < NKNOBS; k++) {
+            const control_config_t *c = &p->controls[b][k];
+            unsigned i;
+            if (c->channel > 16u || p->control_modes[b][k] >= CONTROL_NMODES)
+                return 0;
+            for (i = 0; i <= CONTROL_NAME_MAX && c->name[i]; i++)
+                if ((unsigned char)c->name[i] < 32u || (unsigned char)c->name[i] > 126u)
+                    return 0;
+            if (i > CONTROL_NAME_MAX)
+                return 0;
+        }
 #if PLAT_SMK37
-    if (proj.smk.magic != SMK_CC_MAGIC)
+    if (p->smk.magic != SMK_CC_MAGIC)
         return 0;
     for (b = 0; b < NBANKS; b++)
         for (k = 0; k < 4; k++)
-            if (proj.smk.cc[b][k] > 119u || proj.smk.val[b][k] > 127u)
+            if (p->smk.cc[b][k] > 119u || p->smk.val[b][k] > 127u)
                 return 0;
 #endif
     for (k = 0; k < NTRACKS; k++) {
-        const track_t *t = &proj.trk[k];
+        const track_t *t = &p->trk[k];
         if (t->steps < 1u || t->steps > 16u || t->hits > t->steps || t->rot >= t->steps || t->note > 127u ||
             t->mute > 1u)
             return 0;
@@ -105,16 +120,47 @@ static int project_valid(void)
     return 1;
 }
 
+/* Historical structs have 4-byte alignment. Accept their actual sizeof (tail padding)
+ * and the unpadded prefixes emitted by early host fixtures; never interpret padding as new fields. */
+static int project_prefix_size(int size, uint32_t end)
+{
+    return size == (int)end || size == (int)((end + 3u) & ~3u);
+}
+
 int project_load(void)
 {
     int n;
     memset(&proj, 0, sizeof proj);
     n = plat_store_load(OBJ_PROJ, &proj, sizeof proj);
+    /* Format 2 had no control metadata. Empty names and channel 0 preserve its behavior. */
+    if (proj.format == 2u && (project_prefix_size(n, __builtin_offsetof(project_t, controls))
 #if PLAT_SMK37
-    if (n > 0 && n <= (int)(sizeof proj - sizeof proj.smk))
-        smk_cc_defaults();
+                            || n == (int)__builtin_offsetof(project_t, smk)
 #endif
-    if (n >= 8 && project_valid()) {
+    )) {
+#if PLAT_SMK37
+        if (n == (int)__builtin_offsetof(project_t, smk))
+            smk_cc_defaults();
+#endif
+        memset(proj.controls, 0, sizeof proj.controls);
+        memset(proj.control_modes, 0, sizeof proj.control_modes);
+        memset(&proj.advanced, 0, sizeof proj.advanced);
+        proj.format = PROJ_FORMAT;
+        n = sizeof proj;
+    }
+    /* Format 3 had names/channels but no modes: all existing encoders stay absolute. */
+    if (proj.format == 3u && project_prefix_size(n, __builtin_offsetof(project_t, control_modes))) {
+        memset(proj.control_modes, 0, sizeof proj.control_modes);
+        memset(&proj.advanced, 0, sizeof proj.advanced);
+        proj.format = PROJ_FORMAT;
+        n = sizeof proj;
+    }
+    if (proj.format == 4u && project_prefix_size(n, __builtin_offsetof(project_t, advanced))) {
+        memset(&proj.advanced, 0, sizeof proj.advanced);
+        proj.format = PROJ_FORMAT;
+        n = sizeof proj;
+    }
+    if (n == (int)sizeof proj && project_valid(&proj)) {
         if (proj.sound == SOUND_KEYS) {          /* an older project's "Keys": on, MIDI in not played */
             proj.sound = SOUND_IN;
             proj.in_mute = 1;

@@ -43,4 +43,17 @@ ex.web_master(0); run(200); run(20);
 const muted = peak;
 console.log("sent", got.join(", "), "| blits", ex.web_blits(), "| peak at rest", quiet, "playing", sounding.toFixed(3), "MASTER down", muted, "| touch velocity", touchVel);
 const ok = want.every((w) => got.includes(w)) && ex.web_blits() > 3 && quiet === 0 && sounding > 0.01 && muted === 0 && touchVel >= 35 && touchVel <= 45;
-process.exit(ok ? 0 : 1);
+// The same configurable core in WASM: independent channel and feedback, invalid changes rejected.
+const nameBuf = new Uint8Array(mem.buffer, ex.web_control_name(), 9);
+nameBuf.fill(0); nameBuf.set(new TextEncoder().encode("Voice"));
+const configured = ex.web_control_configure(0, 0, 20, 2) === 0;
+const rejected = ex.web_control_configure(0, 0, 120, 17) === -1;
+let start = sent.length;
+ex.web_enc(3, 1); run(20);
+const independent = sent.slice(start).map(hex).includes("b1 14 42");
+ex.web_midi_in(0, (0xb | 0xb1 << 8 | 20 << 16 | 33 << 24) >>> 0); run(20);
+start = sent.length;
+ex.web_enc(3, 1); run(20);
+const feedback = sent.slice(start).map(hex).includes("b1 14 22");
+console.log("configurable controls", { configured, rejected, independent, feedback });
+process.exit(ok && configured && rejected && independent && feedback ? 0 : 1);

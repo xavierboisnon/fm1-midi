@@ -1,4 +1,16 @@
-# CTL-1 for the M-VAVE FM-1
+# FM1 MIDI — fork de CTL-1
+
+Ce fork ajoute des encodeurs configurables, actions CC/Note/PC, banques, feedback LED, macros et quatre profils, avec un éditeur React/TypeScript par MIDI SysEx. Ces fonctions sont testées dans le firmware simulé ; **aucun firmware n'a été installé sur le FM-1 physique** et les packages matériels sont compilés mais restent à valider sur appareil.
+
+- [Essayer l'éditeur et l'émulateur local](docs/EDITOR.md)
+- [Fonctions disponibles, limites et prochaines validations](docs/ROADMAP.md)
+- [Architecture du fork et audit initial](docs/ARCHITECTURE.md)
+- [Préparation d'un essai matériel explicitement autorisé](docs/VALIDATION.md)
+
+Les liens d'installation, releases et captures ci-dessous concernent le projet CTL-1 d'origine ; ils ne distribuent pas les nouvelles fonctions de ce fork.
+
+## Projet CTL-1 d'origine
+
 
 CTL-1 turns the M-VAVE FM-1 into a MIDI controller. The keys play notes, with velocity and aftertouch read
 from the keys themselves, in any scale with its chords under the black keys; the knobs send controllers in four banks; an arpeggiator and a four-track

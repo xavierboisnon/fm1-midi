@@ -25,6 +25,18 @@ header nav a[aria-current] { text-decoration: none; color: var(--accent-ink); }
 .bar label { display: inline-flex; gap: .4rem; align-items: center; }
 .bar [hidden] { display: none; }   /* (the MIDI part's port lists until MIDI ports is pressed: .bar .keys would show them) */
 .help p, .help ul { color: var(--muted); }
+.assign-editor { margin: 1.5rem auto; padding: 1rem; border: 1px solid var(--rule); border-radius: 12px; max-width: 760px; }
+.assign-editor h2 { margin-top: 0; }
+.assign-editor p { color: var(--muted); }
+.assign-editor fieldset { border: 0; padding: 0; margin: 0; min-width: 0; }
+.assign-editor .assign-row { display: flex; flex-wrap: wrap; align-items: end; gap: .75rem; margin-top: 1rem; padding-top: 1rem; border-top: 1px solid var(--rule); }
+.assign-editor label { display: flex; flex-direction: column; gap: .3rem; }
+.assign-editor input, .assign-editor select, .assign-editor button { font: inherit; padding: .5rem; border: 1px solid var(--rule); border-radius: 5px; background: var(--ground); color: var(--ink); }
+.assign-editor input[type="text"] { width: 10ch; }
+.assign-editor input[type="number"] { width: 6ch; }
+.assign-editor button { cursor: pointer; background: var(--ink); color: var(--ground); }
+.assign-editor button:disabled { cursor: default; opacity: .5; }
+.assign-editor .midi-event { border-left: 3px solid var(--accent); padding: .6rem .8rem; background: var(--card); font-variant-numeric: tabular-nums; }
 </style>
 <!-- emu-page: header -->
 <header>
@@ -35,6 +47,36 @@ header nav a[aria-current] { text-decoration: none; color: var(--accent-ink); }
 <!-- emu-page: bar -->
   <label>Keyboard velocity <input id="kvel" type="range" min="1" max="127" value="100" oninput="kvelv.textContent = this.value"> <span class="num" id="kvelv">100</span></label>
 <!-- emu-page: end -->
+<section class="assign-editor" aria-labelledby="assign-title">
+  <p><a href="editor/" target="_blank" rel="noopener">Ouvrir l'éditeur complet : boutons, macros, profils et MIDI SysEx ↗</a></p>
+  <h2 id="assign-title">Configuration des encodeurs</h2>
+  <p>Choisissez une banque, puis modifiez les noms, CC et canaux. Les réglages s'appliquent au simulateur et sont conservés dans ce navigateur.</p>
+  <fieldset id="profile-fields" disabled>
+    <legend>Configurations en fichiers</legend>
+    <div class="assign-row">
+      <label>Nom de la configuration <input id="profile-name" type="text" maxlength="64" value="Mon profil" required></label>
+      <button id="profile-export" type="button">Exporter en fichier</button>
+      <label>Ouvrir une configuration <input id="profile-file" type="file" accept=".json,application/json"></label>
+    </div>
+    <div id="profile-preview" hidden>
+      <p id="profile-summary"></p>
+      <button id="profile-import" type="button">Charger la configuration</button>
+    </div>
+  </fieldset>
+  <p id="profile-status" role="status" aria-live="polite">Le fichier conserve les assignations des 16 encodeurs et la banque active, sans les valeurs MIDI ni les réglages du synthétiseur.</p>
+  <fieldset id="assign-fields" disabled>
+    <legend class="sr">Assignations MIDI des quatre encodeurs</legend>
+    <label>Banque affichée sur le FM-1
+      <select id="assign-bank"><option value="0">A</option><option value="1">B</option><option value="2">C</option><option value="3">D</option></select>
+    </label>
+    <div id="assign-rows"></div>
+  </fieldset>
+  <p id="assign-status" role="status" aria-live="polite">Démarrez l'émulateur avec « Switch on » pour modifier les assignations.</p>
+  <h3>Dernier CC produit par un encodeur</h3>
+  <p id="assign-midi-event" class="midi-event" role="status" aria-live="polite">Tournez un encodeur sur la page Play pour voir son message MIDI ici.</p>
+  <p>Nom : 8 caractères ASCII maximum ; vide pour afficher le numéro de CC. Canal « Général » : suit ALGORITHM. Pour voir les noms, utilisez la page Play (HOME). Aucun réglage n'est envoyé à un FM-1 physique.</p>
+  <p>Absolu : envoie une valeur de 0 à 127. Relatif : envoie un mouvement ; un cran à droite/gauche vaut 65/63 (64 ± delta) ou 1/127 (complément à 2). Choisissez le même format dans le logiciel contrôlé. L'écran affiche « Rel » avant le premier mouvement, puis le dernier delta, par exemple « +1 » ou « -1 ». L'arc reste neutre : le FM-1 ne connaît pas la position du réglage distant. La compatibilité avec votre configuration Loopy Pro reste à vérifier.</p>
+</section>
 <section class="help">
   <div>
     <h2>Playing</h2>

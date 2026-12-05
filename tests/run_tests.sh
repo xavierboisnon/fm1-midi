@@ -25,6 +25,12 @@ run() {
         FAIL=1
     fi
 }
+run controls sh -c "$CC -std=gnu99 -Wall -Wextra -Werror -DPLAT_HOST -Iapp -Iapp/dsp -Ibase/include \
+    tests/host/controls_test.c -o $OUT/controls_test && $OUT/controls_test"
+run controls-smk37 sh -c "$CC -std=gnu99 -Wall -Wextra -Werror -DPLAT_HOST -DPLAT_SMK37=1 -Iapp -Iapp/dsp -Ibase/include \
+    tests/host/controls_test.c -o $OUT/controls_smk37_test && $OUT/controls_smk37_test"
+run profile-storage sh -c "$CC -O2 -std=gnu99 -w -Iapp -Iapp/dsp -Ibase/include tests/host/profile_storage_test.c -o $OUT/profile_storage_test && $OUT/profile_storage_test"
+run profile-storage-smk37 sh -c "$CC -O2 -std=gnu99 -w -DPLAT_SMK37=1 -Iapp -Iapp/dsp -Ibase/include tests/host/profile_storage_test.c -o $OUT/profile_storage_smk37_test && $OUT/profile_storage_smk37_test"
 run gm sh -c "$CC -O2 -std=gnu99 -w -DPLAT_HOST -Iapp -Iapp/dsp -Iapp/dsp/eas -Ibase/include -o $OUT/gm_test tests/host/gm_test.c \
     \$(ls app/dsp/eas/*.c | grep -v 'wt_22khz\\|wt_200k_samples') -lm && $OUT/gm_test"
 if [ -f $B/ctl.fwsc ]; then
@@ -38,10 +44,23 @@ fi
 run host-build sh build.sh --host
 run host-build-usb sh build.sh --host --no-ble
 run host-build-smk37 env FM1B_BOARD=smk37 FM1B_MODEL=pro sh build.sh --host
+if command -v node >/dev/null 2>&1; then
+    if [ -x editor/node_modules/.bin/tsc ]; then
+        run editor-types npm --prefix editor run typecheck
+        run editor-build npm --prefix editor run build
+    else
+        echo "  skip editor-types/editor-build (install editor dependencies explicitly first)"
+    fi
+    run profile-format node tests/host/profile_test.mjs
+    run configuration-format node --test editor/tests/model.test.mjs
+else
+    echo "  skip profile-format (no node)"
+fi
 if command -v emcc >/dev/null 2>&1; then
     run emu sh -c "sh build.sh --web && node tests/host/emu_test.mjs $B/emu/app.wasm"
     # fm1-base's page with CTL-1's bits, its worklet with the parts resample (in time at 48 kHz) and midi, and CTL-1's keys
     run emu-page node tests/host/emu_page_test.mjs $B/emu
+    run configuration-sysex node tests/host/configuration_test.mjs $B/emu/app.wasm
 else
     echo "  skip emu (no emcc)"
 fi

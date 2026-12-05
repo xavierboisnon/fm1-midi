@@ -145,3 +145,23 @@ proves nothing about where a package was built.
 A local release build (`./build.sh --release X.Y`, package `app/build/ctl-X.Y.fwsc`; with `--no-ble`,
 `app/build/ctl-usb-X.Y.fwsc`; both have the identity FM-1_6XXYYZZ, which the installer checks) is still how to try one
 on the FM-1 before tagging.
+
+## FM1 MIDI fork: local validated tool paths
+
+The fork's React editor and emulator instructions are in [docs/EDITOR.md](docs/EDITOR.md).
+The pinned SDK/toolchain downloaded with explicit approval are under `base/.toolchain/` (ignored).
+The unchanged root wrapper defaults to home-directory paths, so set both paths explicitly:
+
+```sh
+AC79_SDK="$PWD/base/.toolchain/ac79-sdk" \
+JIELI_TOOLCHAIN="$PWD/base/.toolchain/jieli/toolchain" \
+FM1B_ISOLATE=1 PYTHON=.venv/bin/python ./build.sh --no-ble
+# Same environment and ./build.sh for Bluetooth, whose SDK headers/libraries are also needed.
+```
+
+The first setup used `sh base/tools/setup_toolchain.sh --only jieli,ac79-sdk`.
+For BLE, the same pinned SDK checkout additionally contains `include_lib/`, the common config/includes,
+BLE demo includes and the five libraries listed in `BLE_LIBS` in `base/tools/build.py`.
+Re-running the setup script can restore its three-file sparse selection; do not assume it installs BLE dependencies.
+Container builds and dependency downloads need the repository's required external-operation approval.
+Build/test success is not hardware validation or permission to flash. See [docs/VALIDATION.md](docs/VALIDATION.md).

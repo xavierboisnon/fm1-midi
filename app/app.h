@@ -12,8 +12,12 @@
 #define APP_BLOCK 256u                   /* the GM synth's block: 5.8 ms at 44.1 kHz */
 /* the store: the settings at 0xFC000 (Felucca's FL_GLOB), the panel calibration at 0xDC000, the Bluetooth stack's
  * syscfg (its address) at 0xDE000 */
-enum { OBJ_PROJ, OBJ_PANEL, OBJ_BLE, OBJ_NOBJ };
-#define APP_STORE_MAP {PLAT_GLOB, 0xDC000u, 0xDE000u}
+enum { OBJ_PROJ, OBJ_PANEL, OBJ_BLE, OBJ_PROFILE0, OBJ_PROFILE1, OBJ_PROFILE2, OBJ_PROFILE3, OBJ_NOBJ };
+#if PLAT_SMK37
+#define APP_STORE_MAP {PLAT_GLOB, 0xDC000u, 0xDE000u, 0xC2000u, 0xC4000u, 0xC6000u, 0xC8000u}
+#else
+#define APP_STORE_MAP {PLAT_GLOB, 0xDC000u, 0xDE000u, 0x97000u, 0x99000u, 0x9B000u, 0x9D000u}
+#endif
 
 /* MIDI routing beside plat.h's ports: Ctl sends through ctl_send (app.c), which also plays the onboard synth */
 #define TO_SYNTH (1u << 4)               /* the onboard GM synth (when Sound is on) */
@@ -21,7 +25,34 @@ enum { OBJ_PROJ, OBJ_PANEL, OBJ_BLE, OBJ_NOBJ };
 void ctl_send(uint32_t pkt, uint32_t to);   /* to: TO_USB | TO_BLE (and TO_SYNTH, TO_NOSYNTH); main loop or the tick.
                                           * Ctl's own notes (to USB or BLE) also play the synth */
 #define PROJ_MAGIC 0x4C544331u           /* "CTL1" */
-#define PROJ_FORMAT 2u                   /* 2: banks, scale, arpeggiator, sequencer (a format 1 gives the defaults) */
+#define PROJ_FORMAT 5u                   /* 5: switches, macros, encoder options; reads formats 2..4 */
+enum { CONTROL_ABSOLUTE, CONTROL_REL_OFFSET, CONTROL_REL_TWOS, CONTROL_NMODES };
+#define CONTROL_NAME_MAX 8
+#define CONTROL_PROFILE_BYTES (1 + NBANKS * NKNOBS * (3 + CONTROL_NAME_MAX + 1))
+typedef struct {
+    uint8_t channel;                    /* 0: follow the global channel; 1..16: independent MIDI channel */
+    char name[CONTROL_NAME_MAX + 1];    /* printable ASCII, empty: display the CC number */
+} control_config_t;
+#define SWITCH_KEYS 27
+#define SWITCH_BUTTONS 14
+#define NSWITCHES (SWITCH_KEYS + SWITCH_BUTTONS)
+#define NMACROS 4
+#define MACRO_STEPS 8
+enum { SW_LEGACY, SW_CC, SW_NOTE, SW_PC, SW_MACRO, SW_BANK, SW_PROFILE, SW_DISABLED, SW_NTYPES };
+enum { LED_AUTO, LED_OFF, LED_ON, LED_FEEDBACK, LED_NMODES };
+typedef struct {
+    uint8_t type, channel, number, on, off, toggle, led;
+    char name[9];
+} switch_binding_t;
+typedef struct { uint16_t delay_ms; uint8_t type, channel, number, value; } macro_step_t;
+typedef struct { char name[9]; uint8_t count; macro_step_t steps[MACRO_STEPS]; } macro_config_t;
+typedef struct { uint16_t ramp_ms; uint8_t acceleration, ignore_feedback; } encoder_options_t;
+typedef struct {
+    switch_binding_t switches[4][NSWITCHES];
+    encoder_options_t encoders[4][4];
+    macro_config_t macros[NMACROS];
+    char name[17];
+} advanced_config_t;
 #define NKNOBS 4
 #define NBANKS 4
 #define NTRACKS 4
@@ -72,6 +103,9 @@ typedef struct {
         uint8_t cc[NBANKS][4], val[NBANKS][4];
     } smk;
 #endif
+    control_config_t controls[NBANKS][NKNOBS]; /* appended: preserve the format-2 layout above */
+    uint8_t control_modes[NBANKS][NKNOBS];    /* appended: preserve the format-3 metadata layout */
+    advanced_config_t advanced;
 } project_t;
 
 extern project_t proj;
@@ -80,6 +114,55 @@ void project_defaults(void);
 int project_load(void);                  /* 0 = loaded; else defaults are in place */
 int project_save(void);                  /* 0 = saved and verified */
 uint16_t euclid(int steps, int hits, int rot);
+int control_channel(int bank, int knob);
+int control_configure(int bank, int knob, int cc, int channel, const char *name);
+int control_configure_mode(int bank, int knob, int cc, int channel, const char *name, int mode);
+int control_set_value(int bank, int knob, int value);
+int control_turn(int bank, int knob, int delta);
+int control_feedback(int channel, int cc, int value);
+int controls_import(const uint8_t *bytes, uint32_t len); /* validated encoder-only snapshot; -1 invalid, -2 save failed */
+/* Runtime observations only: never stored in the project. */
+typedef struct {
+    uint32_t sequence, packet;
+    int8_t delta;
+    uint8_t bank, knob, mode;
+} control_activity_t;
+extern control_activity_t control_activity;
+void controls_reset(void);
+int control_last_delta(int bank, int knob);
+void ui_config_changed(void);
+int advanced_valid(const advanced_config_t *config);
+int project_valid(const project_t *p);
+void advanced_reset(void);
+void advanced_panic(void);
+void advanced_poll(void);
+int switch_event(int id, int down);
+int switch_is_custom(int id);
+int switch_is_owned(int id);
+void advanced_feedback(int channel, int type, int number, int value);
+void advanced_lights(uint32_t *buttons, uint32_t *keys, uint32_t *dim_buttons, uint32_t *dim_keys);
+int advanced_turn(int bank, int knob, int delta, int exact);
+int profile_save(int slot);
+int profile_load(int slot);
+int profile_present(int slot);
+int configuration_busy(void);
+void ui_configuration_loaded(void);
+#define CONFIG_WIRE_SIZE (4 + CONTROL_PROFILE_BYTES + 4 * NSWITCHES * 16 + 16 * 4 + NMACROS * 58 + 17)
+int configuration_apply(const project_t *next);
+void advanced_cancel_control(int bank, int knob);
+int configuration_encode(uint8_t *dst, uint32_t len);
+int configuration_import(const uint8_t *src, uint32_t len);
+#define APP_FILES
+#define APP_FILE_COUNT
+uint32_t app_file_count(void);
+#define APP_COMPANION_EXTRAS "editor=fm1-midi/2;schema=configuration/2"
+int app_file(uint32_t i, plat_file_info_t *f);
+int app_file_read(uint32_t i, uint32_t off, uint8_t *dst, uint32_t n);
+int app_file_begin(uint32_t i, uint32_t size);
+int app_file_write(uint32_t i, uint32_t off, const uint8_t *src, uint32_t n);
+int app_file_commit(uint32_t i, uint32_t size, uint32_t crc);
+int app_file_delete(uint32_t i);
+int app_file_busy(void);
 
 /* the engine (engine.c): engine_tick from the platform's 1 kHz timer (an interrupt on the device), the
  * rest from the main loop */

@@ -1,5 +1,79 @@
 # Architecture : FM-1 comme contrôleur MIDI personnalisable
 
+## État actuel du fork FM1 MIDI
+
+Mise à jour après implémentation : **[V-code]** constat dans les sources, **[V-test]** résultat local observé, **[H]** hypothèse matérielle, **[P]** travail prévu. L'audit initial conservé plus bas décrit CTL-1 avant ces changements ; ses absences de fonctions ne décrivent pas le fork actuel. Voir [ROADMAP.md](ROADMAP.md) pour les fonctions disponibles et les limites, [EDITOR.md](EDITOR.md) pour les essayer.
+
+### Modules et flux
+
+| Module | Responsabilité actuelle [V-code] |
+| --- | --- |
+| `app/controls.c` | Assignations des 16 encodeurs, canaux/noms/modes, émission CC, feedback et observation du dernier mouvement |
+| `app/advanced.c` | Actions boutons/touches, propriété des Note Off/CC Off, macros bornées, accélération, rampes, feedback LEDs |
+| `app/configuration.c` | Codec FMC2 explicite, activation validée, quatre emplacements, hooks fichiers companion |
+| `app/project.c` | Projet persistant format 5, validation et migrations depuis les formats 2/3/4 |
+| `app/ui.c` | Adaptation des entrées, affichage, masques LEDs, actions CTL-1 conservées par défaut |
+| `editor/src/model.js` | Validation JSON et codec binaire partagés par React et tests Node |
+| `editor/src/client.ts` | Client de configuration ; réutilisation companion et ports simulés fm1-base |
+| `editor/src/main.tsx` | Édition React/TypeScript, fichiers, sélection de ports, progression et conflits de brouillon |
+
+```mermaid
+flowchart LR
+    Form[Éditeur React] --> Model[Modèle validé / FMC2]
+    Model --> Companion[Client companion existant]
+    Companion --> Port[Web MIDI ou câble virtuel]
+    Port --> Service[SysEx companion du firmware]
+    Service --> Config[Validation et sauvegarde du candidat]
+    Config --> Proj[Projet actif]
+    Input[Entrées via plat.h] --> Core[controls.c / advanced.c]
+    Proj --> Core
+    Core --> MIDI[USB / BLE]
+    MIDI --> Feedback[Réception et feedback]
+    Feedback --> Core
+    Core --> UI[Écran et LEDs via plat.h]
+```
+
+**[V-code]** L'ordre unity est projet → contrôles → actions avancées → configuration → moteur CTL → UI. La configuration et le stockage restent dans la boucle principale. Le tick musical existant n'ordonnance pas les macros ; `advanced_poll()` progresse aussi entre les images. Il traite au plus une étape de macro par passage, sans boucle d'attente.
+
+### Configuration, runtime et sécurité d'activation
+
+**[V-code]** Les réglages avancés sont ajoutés en fin de `project_t`. Les noms sont ASCII imprimable, 8 caractères pour une commande/macro et 16 pour un profil. HOME et REC ne sont pas réassignables. L'état des notes personnalisées capture le canal, le numéro et le comportement à l'appui ; un relâchement après changement de banque utilise cet état. Panic, fin/remplacement de macro et changement de profil libèrent les notes connues. Une nouvelle connexion USB, signalée par le compteur `plat_midi_out_link()`, annule les macros/rampes et invalide le feedback LED. Ce compteur n'est pas un état de connexion BLE ni une notification immédiate de débranchement USB.
+
+**[V-code]** Le codec d'échange n'expose pas `project_t`. Le candidat est entièrement validé ; l'écriture du projet actif précède son activation sous verrou. Un échec de sauvegarde laisse l'ancien projet actif. Touches/boutons tenus, lecture ou macro active refusent une activation/transfert. Le chargement physique d'un profil attend le relâchement ; les notes latched connues sont arrêtées à l'activation. Le transfert SysEx a un buffer distinct du buffer de lecture ; une lecture ne détruit pas une écriture en cours.
+
+**[V-code]** Les macros ont 4 emplacements × 8 étapes, délais ≤10 s par étape et somme ≤30 s, une exécution active, arrêt de sécurité après 31 s. Chaque étape est CC/Note On/Note Off/PC. Les notes encore détenues sont libérées à la fin ; les macros ne peuvent pas lancer d'autres macros. L'interpolation est linéaire en absolu, coalescée toutes les 10 ms au plus par encodeur, suspend son émission si la place en sortie est insuffisante et atteint la cible dès que possible. Le feedback peut annuler la rampe ou être ignoré par assignation.
+
+### Format FMC2 et stockage
+
+| Offset | Octets | Contenu |
+| --- | --- | --- |
+| 0 | 4 | Magic ASCII `FMC2` |
+| 4 | 1 | Banque active 0–3 |
+| 5 | 192 | 16 × CC, canal, mode, nom terminé par zéro sur 9 octets |
+| 197 | 2 624 | 4 × 41 commandes × 16 octets : type, canal, numéro, on, off, toggle, LED, nom[9] |
+| 2 821 | 64 | 16 × durée rampe u16 little endian, accélération, ignore-feedback |
+| 2 885 | 232 | 4 macros : nom[9], nombre d'étapes, 8 × délai u16 LE/type/canal/numéro/valeur |
+| 3 117 | 17 | Nom du profil terminé par zéro |
+
+**[V-code/test]** Total fixe : 3 134 octets, CRC-32 fourni par le protocole companion et contrôlé au commit. Fichiers 0=`configuration.fmc`, 1–4=`profile-1.fmc` à `profile-4.fmc`. Identité `editor=fm1-midi/2;schema=configuration/2`. Requêtes de configuration `0x60`/`0x61` existantes ; aucune commande de mise à jour ajoutée à l'éditeur. Un emplacement absent annonce une taille nulle. Le client relit et vérifie le CRC ; modifier la banque ou les réglages pendant une lecture peut entraîner un refus de cohérence, à relancer au repos.
+
+**[V-test]** Les migrations acceptent les tailles historiques avec padding final, ainsi que les préfixes des premières fixtures ; le padding est effacé avant interprétation des champs ajoutés. Projet natif : 3 220 octets FM-1, 3 260 SMK-37, sous la limite 3 840. Les indices/adresses des trois objets existants restent identiques. Quatre nouveaux objets A/B de 8 Kio occupent `0x97000`, `0x99000`, `0x9B000`, `0x9D000` sur FM-1 ; `0xC2000`, `0xC4000`, `0xC6000`, `0xC8000` sur SMK-37. Tests avec la carte réelle et le moteur `base/device/storage.c` : phases d'écriture interrompues, repli après corruption et conservation des régions calibration/Bluetooth/boot. Ce sont des simulations de flash, aucune écriture physique.
+
+**[V-code]** L'échange JSON v2 exclut les valeurs MIDI et les réglages CTL généraux ; les profils natifs stockent un projet complet. Le runtime des actions/macros/LED est séparé. Le suivi des valeurs et l'autosave CTL restent présents ; aucun découplage complet de l'usure flash liée au feedback n'est revendiqué.
+
+### Vérification et limites
+
+**[V-test]** Host FM-1/USB/SMK-37, WASM, modèle Node, codec C/JS par SysEx, tests de stockage et parcours Chromium réel réussissent. Ce dernier ouvre les deux pages, écrit une configuration avancée, relit les mêmes champs, sauvegarde un profil et vérifie des CC/Note On/Off réellement produits par le firmware simulé. Il teste aussi conflit de brouillon et déconnexion. Les captures sont générées dans `app/build/tests/`.
+
+**[V-test]** Après accord explicite, le SDK et la toolchain épinglés ont été récupérés ; les variantes USB/BLE compilent dans le conteneur isolé. Les contrôles de placement et de taille passent (BLE : image 513 696 octets, RAM 83 212/98 304, pool 199 416/344 064 ; USB : image 372 772 octets, RAM 34 700/98 304, pool 174 832/344 064). Journaux et empreintes des packages : `app/build/BUILD-REPORT.md`.
+
+**[V-code]** SELECT/ALGORITHM/PRESET/MASTER gardent leurs fonctions ; pas de pickup MASTER, de feedback séparé par port ou de synchronisation automatique Loopy. Les deux pilotes LCD, le BSP, le script de build racine et les sources du bootloader n'ont pas été modifiés.
+
+**[H]** Aucun port USB physique, iPad, Loopy Pro, débit BLE, affichage LCD réel ou endurance flash n'est validé. La consommation maximale de pile en situation réelle reste inconnue. Voir [VALIDATION.md](VALIDATION.md).
+
+## Audit initial CTL-1 — référence historique
+
+
 Audit local du 5 décembre 2026. Objectif : préparer un contrôleur universel destiné principalement à Loopy Pro, sans changer le firmware existant.
 
 ## Périmètre et niveau de preuve

@@ -172,6 +172,12 @@ static void warn(const char *a, const char *b) { say_as(a, b, ANN_NOW | ANN_KEEP
 void ui_say(const char *a, const char *b) { say(a, b); }
 int ui_dirty(void) { return ui.dirty != 0; }
 static void mark_dirty(void) { ui.dirty = 1; }
+void ui_config_changed(void)
+{
+    mark_dirty();
+    ui.act_t = plat_ms();
+    memset(ui.sig, 0, sizeof ui.sig);
+}
 
 static char *put_s(char *b, const char *s)
 {
@@ -337,6 +343,29 @@ static void all_keys_up(void)
         key_up(k);
 }
 
+static void set_view(int v);
+int configuration_busy(void)
+{
+    return plat_buttons() != 0 || plat_keys() != 0 || ui.playing || macro_run.active
+#if PLAT_SMK37
+        || smk.keys || smk.pad_keys || smk.pedal
+#endif
+        ;
+}
+
+void ui_configuration_loaded(void)
+{
+    all_keys_up();
+    engine_panic();
+    if (ui.sustain || ui.sus_lock) play(0xB0u, 64, 0);
+    ui.playing = 0;
+    ui.sustain = ui.sus_lock = 0;
+    set_view(V_PLAY);
+    ui_config_changed();
+    ui.dirty = 0;
+    synth_program();
+}
+
 #if PLAT_SMK37
 static void smk_pads_off(void)
 {
@@ -350,6 +379,7 @@ static void smk_pads_off(void)
 
 static void panic(void)
 {
+    advanced_panic();
     all_keys_up();
 #if PLAT_SMK37
     smk_pads_off();
@@ -368,17 +398,16 @@ static void panic(void)
 /* a controller heard on the channel: the knobs set to it show its value (a device that sends back, as the
  * OXI E16, stays in step). It counts as activity: the autosave waits for the device to rest too (each save stops
  * everything for a moment, and the lights flickered while a device's knob turned) */
-static void follow_cc(uint32_t num, uint32_t v)
+static void follow_cc(uint32_t channel, uint32_t num, uint32_t v)
 {
-    uint32_t b, k;
-    for (b = 0; b < NBANKS; b++)
-        for (k = 0; k < NKNOBS; k++)
-            if (proj.cc[b][k] == num && proj.val[b][k] != v) {
-                proj.val[b][k] = (uint8_t)v;
-                mark_dirty();
-                ui.act_t = plat_ms();
-            }
+    if (control_feedback((int)channel, (int)num, (int)v)) {
+        mark_dirty();
+        ui.act_t = plat_ms();
+    }
 #if PLAT_SMK37
+    uint32_t b, k;
+    if (channel != proj.chan)
+        return;
     for (b = 0; b < NBANKS; b++)
         for (k = 0; k < 4; k++)
             if (proj.smk.cc[b][k] == num && proj.smk.val[b][k] != v) {
@@ -398,6 +427,7 @@ static void midi_in(void)
         uint32_t st = (pkt >> 8) & 0xFFu, n = (pkt >> 16) & 0x7Fu, v = pkt >> 24;
         if (port < 0 || port >= NPORTS)
             continue;
+        advanced_feedback((int)(st & 15u), (int)(st & 0xF0u), (int)n, (int)v);
         send(pkt & ~0xF0u, THRU[port] | TO_NOSYNTH);  /* cable 0 */
         if (!proj.in_mute)
             send(pkt & ~0xF0u, TO_SYNTH);
@@ -412,8 +442,8 @@ static void midi_in(void)
         } else if ((st & 0xF0u) == 0xB0u && (n == 123u || n == 120u)) {
             memset(ui.heard, 0, sizeof ui.heard);
         }
-        if ((st & 0xF0u) == 0xB0u && (st & 0x0Fu) == proj.chan)
-            follow_cc(n, v);
+        if ((st & 0xF0u) == 0xB0u)
+            follow_cc(st & 0x0Fu, n, v);
     }
 }
 
@@ -497,6 +527,8 @@ static void touch_events(void)
         if (ui.view == V_SEQ)
             continue;
         if (e.type == TOUCH_PRESS) {
+            if (switch_is_custom(e.key) || switch_is_owned(e.key))
+                continue;
             uint32_t v = proj.touch ? e.vel : proj.vel;
             ui.last_vel = e.vel;
             key_up(e.key);                       /* a retrigger (the key bounced back open) */
@@ -659,8 +691,13 @@ static void knob_name(int k, char *b)
                                     "Steps", "Hits", "Rotate", "Note", "Clock", "Seq ch", "MASTER", "Glow",
                                     "Tempo", "Sound", "MIDI in", "Velocity", "Curve", "Aftertouch", "AT sens", "Device",
                                     "Bluetooth"};
-    if (k <= K_VAL3)
-        put_u(put_s(b, "CC "), proj.cc[proj.bank][k - K_VAL0]);
+    if (k <= K_VAL3) {
+        const char *name = proj.controls[proj.bank][k - K_VAL0].name;
+        if (*name)
+            put_s(b, name);
+        else
+            put_u(put_s(b, "CC "), proj.cc[proj.bank][k - K_VAL0]);
+    }
     else if (k <= K_CC3)
         put_u(put_s(b, "Knob "), (uint32_t)(k - K_CC0 + 1));
     else if (k >= K_EXTRA_VAL0 && k <= K_EXTRA_VAL3) {
@@ -677,6 +714,14 @@ static void knob_name(int k, char *b)
 static void knob_text(int k, char *b)
 {
     int v = knob_get(k);
+    if (k >= K_VAL0 && k <= K_VAL3 && proj.control_modes[proj.bank][k - K_VAL0] != CONTROL_ABSOLUTE) {
+        int delta = control_last_delta(proj.bank, k - K_VAL0);
+        if (delta)
+            put_u(put_s(b, delta > 0 ? "+" : "-"), (uint32_t)(delta < 0 ? -delta : delta));
+        else
+            put_s(b, "Rel");
+        return;
+    }
     switch (k) {
     case K_ROOT: put_s(b, NOTE_NAME[v]); break;
     case K_SCALE: put_s(b, SCALE_NAME[v]); break;
@@ -752,8 +797,10 @@ static void knob_set(int k, int v)
     } else
 #endif
     if (k <= K_VAL3) {
-        proj.val[proj.bank][k - K_VAL0] = (uint8_t)v;
-        cc(proj.cc[proj.bank][k - K_VAL0], (uint32_t)v);
+        char *b;
+        control_set_value(proj.bank, k - K_VAL0, v);
+        b = put_u(put_s(ui.last, "CC "), proj.cc[proj.bank][k - K_VAL0]);
+        put_u(put_s(b, " = "), (uint32_t)v);
     } else if (k <= K_CC3) {
         proj.cc[proj.bank][k - K_CC0] = (uint8_t)v;
     } else {
@@ -1127,7 +1174,7 @@ static void smk_input(void)
         if (v != smk.fader[i]) {
             smk.fader[i] = (uint8_t)v;
             cc(CC_DEFAULT[smk.fader_bank][i], (uint32_t)v);
-            follow_cc(CC_DEFAULT[smk.fader_bank][i], (uint32_t)v);
+            follow_cc(proj.chan, CC_DEFAULT[smk.fader_bank][i], (uint32_t)v);
             ui.act_t = plat_ms();
         }
     }
@@ -1173,6 +1220,8 @@ static void input(void)
     ui.keys = keys;
     for (i = 0; i < NKEYS; i++)
         if (ch >> i & 1u) {
+            if ((switch_is_custom((int)i) || switch_is_owned((int)i)) && switch_event((int)i, (keys >> i) & 1u))
+                continue;
             if (ui.view != V_SEQ && touch_live && touch_sensed(i))
                 continue;                        /* touch.c plays it (touch_events) */
             if (keys >> i & 1u) {
@@ -1190,6 +1239,10 @@ static void input(void)
     ui.btn = btn;
     for (i = 0; i < NB; i++)
         if (ch >> i & 1u) {
+#if !PLAT_SMK37
+            if (switch_event(SWITCH_KEYS + (int)i, (btn >> i) & 1u))
+                continue;
+#endif
             if (btn >> i & 1u)
                 button_down((int)i);
             else
@@ -1265,7 +1318,13 @@ static void input(void)
             k = view_knob((int)i);
             if (k != K_NONE) {
                 knob_range(k, &lo, &hi);
-                knob_set(k, knob_get(k) + accel(EN_K1 + (int)i, e, hi - lo));
+                if (k >= K_VAL0 && k <= K_VAL3) {
+                    advanced_turn(proj.bank, k - K_VAL0, e, accel_off);
+                    put_s(ui.last, proj.control_modes[proj.bank][k - K_VAL0] ? "Relative CC" : "Controller");
+                    mark_dirty();
+                } else {
+                    knob_set(k, knob_get(k) + accel(EN_K1 + (int)i, e, hi - lo));
+                }
             }
             ui.touched = (int8_t)i;
             ui.touch_until = plat_ms() + 1200u;
@@ -2000,8 +2059,12 @@ static void draw_knobs(void)
 #endif
     int now_touch = plat_ms() < ui.touch_until, dots, cur = 0;
     char t[32];
-    for (i = 0; i < 4; i++)
+    for (i = 0; i < 4; i++) {
         h = hash(hash(h, (uint32_t)knob_get(view_knob((int)i))), proj.cc[proj.bank][i]);
+        h = hash_s(hash(h, proj.controls[proj.bank][i].channel), proj.controls[proj.bank][i].name);
+        h = hash(h, proj.control_modes[proj.bank][i]);
+        h = hash(h, (uint32_t)control_last_delta(proj.bank, (int)i));
+    }
     h = hash(hash(h, (uint32_t)now_touch), (uint32_t)plat_ble_state() | proj.scale << 4);
     if (ui.view == V_SETUP && ui.setup_pg == 2)   /* the Device knob names what the scan finds */
         h = hash(h, (uint32_t)plat_ble_device() | (uint32_t)btdev_count() << 4 | (uint32_t)view_knob(0) << 8);
@@ -2042,12 +2105,19 @@ static void draw_knobs(void)
         knob_range(k, &lo, &hi);
         v = knob_get(k);
         knob_name(k, t);
+        /* Names are bounded in bytes and clipped to their physical 56-pixel cell. */
+        char *end = t;
+        while (*end) end++;
+        while (end > t && text_w(&FONT_XS, t) > 56)
+            *--end = 0;
         text_c(cx, vc(&FONT_XS, 13, 10), &FONT_XS, t, hot ? K_TEXT : K_DIM);
         if (knob_switch(k)) {                    /* its positions as pips */
             int n = hi - lo + 1, q, pw = 6, gap = 2, w0 = n * (pw + gap) - gap;
             for (q = 0; q < n; q++)
                 cv_round(cx - w0 / 2 + q * (pw + gap), 33, pw, 9, 2, q == v - lo ? (hot ? K_HOT : K_COOL) : K_LINE);
         } else {
+            if (k >= K_VAL0 && k <= K_VAL3 && proj.control_modes[proj.bank][k - K_VAL0] != CONTROL_ABSOLUTE)
+                v = 64;                /* relative mode has no local absolute position */
             arc(cx, 38, 12, hi > lo ? (float)(v - lo) / (float)(hi - lo) : 0.0f, K_LINE, hot ? K_HOT : K_COOL);
         }
         knob_text(k, t);
@@ -2106,6 +2176,9 @@ static void leds(void)
                 dk |= 1u << i;
         }
     }
+#if !PLAT_SMK37
+    advanced_lights(&b, &k, &db, &dk);
+#endif
     plat_lights(b, k, db, dk, proj.glow);
 }
 
@@ -2115,7 +2188,7 @@ static void leds(void)
 static void autosave(void)
 {
     uint32_t now = plat_ms();
-    if (!ui.dirty || ui.btn || ui.keys || ui.playing || now - ui.act_t < AUTOSAVE_QUIET
+    if (!ui.dirty || ui.btn || ui.keys || ui.playing || macro_run.active || now - ui.act_t < AUTOSAVE_QUIET
 #if PLAT_SMK37
         || smk.keys || smk.pad_keys || smk.pedal
 #endif
@@ -2199,8 +2272,23 @@ static void sp_knob(int k)                       /* a knob's readout: its name, 
     }
 #endif
     if (k <= K_VAL3) {
-        sp_cat(sp_cc(proj.cc[proj.bank][k - K_VAL0]) ? " " : " value ");
-        sp_num((uint32_t)v);
+        const control_config_t *c = &proj.controls[proj.bank][k - K_VAL0];
+        if (c->name[0]) {
+            sp_cat(c->name);
+            sp_cat(", ");
+        }
+        int mode = proj.control_modes[proj.bank][k - K_VAL0];
+        if (mode != CONTROL_ABSOLUTE) {
+            sp_cc(proj.cc[proj.bank][k - K_VAL0]);
+            sp_cat(mode == CONTROL_REL_OFFSET ? ", relative offset 64" : ", relative two's complement");
+        } else {
+            sp_cat(sp_cc(proj.cc[proj.bank][k - K_VAL0]) ? " " : " value ");
+            sp_num((uint32_t)v);
+        }
+        if (c->channel) {
+            sp_cat(", channel ");
+            sp_num(c->channel);
+        }
         return;
     }
     if (k == K_MASTER) {
@@ -2742,6 +2830,7 @@ static void dev_scan(void);
 void ui_frame(void)
 {
     input();
+    advanced_poll();
     dev_scan();
     autosave();
     draw_header();
@@ -2771,5 +2860,6 @@ static void dev_scan(void)
 void ui_input_only(void)
 {
     input();
+    advanced_poll();
     dev_scan();
 }

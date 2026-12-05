@@ -11,6 +11,7 @@
 //   - the keys named by their notes, Left and Right moving between them; what each control does, on hover;
 //   - MASTER three-quarters up at the start, so it sounds at once.
 // The MIDI ports are fm1-base's part "midi" (fm1.toml emu).
+import { decodeProfile, encodeProfile, PROFILE_MAX_BYTES } from "./profile.js";
 
 const ANALOG = 20;                       // keys 0..19 sense pressure: the top seven have no converter on the FM-1
 const clamp01 = (x) => Math.max(0, Math.min(1, x));
@@ -147,9 +148,194 @@ function masterStart() {
   k.hit.setAttribute("aria-valuetext", `${pct} percent`);
 }
 
+// ------------------------------------------------------------------ emulator configuration panel
+let assignmentState = null, assignmentBank = 0;
+const assignmentDrafts = new Map(), assignmentPending = new Map(), assignmentRows = [];
+const assignmentKey = (bank, knob) => `${bank}:${knob}`;
+let profileBusy = false, profileImport = null;
+
+function renderAssignments() {
+  if (!assignmentState) return;
+  document.getElementById("assign-fields").disabled = profileBusy;
+  document.getElementById("profile-fields").disabled = profileBusy;
+  document.getElementById("assign-bank").value = String(assignmentBank);
+  assignmentRows.forEach((row, knob) => {
+    const key = assignmentKey(assignmentBank, knob);
+    const value = assignmentDrafts.get(key) || assignmentState.assignments.find((a) => a.bank === assignmentBank && a.knob === knob);
+    row.name.value = value.name;
+    row.cc.value = value.cc;
+    row.channel.value = String(value.channel);
+    row.mode.value = String(value.mode);
+    row.button.disabled = assignmentPending.has(key);
+    row.button.textContent = assignmentPending.has(key) ? "Application…" : "Appliquer";
+  });
+}
+
+function profileEditor() {
+  const status = document.getElementById("profile-status");
+  document.getElementById("profile-export").addEventListener("click", () => {
+    if (!assignmentState || profileBusy) return;
+    if (assignmentDrafts.size || assignmentPending.size) {
+      status.textContent = "Appliquez d'abord vos modifications d'encodeurs : seuls les réglages appliqués peuvent être exportés.";
+      return;
+    }
+    const name = document.getElementById("profile-name");
+    if (!name.reportValidity()) return;
+    profileBusy = true; renderAssignments();
+    status.textContent = "Préparation du fichier…";
+    post({ control: "export", name: name.value });
+  });
+  document.getElementById("profile-file").addEventListener("change", async (e) => {
+    profileImport = null;
+    document.getElementById("profile-preview").hidden = true;
+    const file = e.target.files[0];
+    if (!file) return;
+    try {
+      if (file.size > PROFILE_MAX_BYTES) throw new Error("Fichier trop volumineux (16 Kio maximum).");
+      const profile = decodeProfile(await file.text());
+      if (e.target.files[0] !== file) return;
+      profileImport = profile;
+      document.getElementById("profile-summary").textContent =
+        `« ${profile.name} » : 4 banques, 16 encodeurs, banque active ${"ABCD"[profile.bank]}. Charger remplacera les assignations et les brouillons actuels.`;
+      document.getElementById("profile-preview").hidden = false;
+      status.textContent = "Fichier vérifié. Cliquez sur Charger pour l'appliquer au simulateur.";
+    } catch (error) {
+      status.textContent = `Import impossible : ${error.message}`;
+    }
+  });
+  document.getElementById("profile-import").addEventListener("click", () => {
+    if (!assignmentState || !profileImport || profileBusy) return;
+    if (assignmentPending.size) { status.textContent = "Attendez la fin de l'application des réglages."; return; }
+    profileBusy = true; renderAssignments();
+    status.textContent = "Chargement de la configuration…";
+    post({ control: "import", profile: profileImport });
+  });
+}
+
+function assignmentEditor() {
+  if (assignmentRows.length) return;
+  const rows = document.getElementById("assign-rows");
+  for (let knob = 0; knob < 4; knob++) {
+    const form = document.createElement("form");
+    form.className = "assign-row";
+    form.setAttribute("aria-label", `Encodeur ${knob + 1}`);
+    const title = document.createElement("strong");
+    title.textContent = `KNOB ${knob + 1}`;
+    form.append(title);
+    const label = (text, input) => {
+      const el = document.createElement("label");
+      el.append(text, input); form.append(el); return input;
+    };
+    const name = label("Nom", document.createElement("input"));
+    name.type = "text"; name.maxLength = 8; name.pattern = "[ -~]{0,8}";
+    name.title = "8 caractères ASCII maximum (lettres non accentuées, chiffres, espaces)";
+    name.placeholder = "CC par défaut";
+    const cc = label("CC", document.createElement("input"));
+    cc.type = "number"; cc.min = 0; cc.max = 119; cc.step = 1; cc.required = true;
+    const channel = label("Canal MIDI", document.createElement("select"));
+    for (let ch = 0; ch <= 16; ch++) {
+      const option = document.createElement("option");
+      option.value = ch; option.textContent = ch ? String(ch) : "Général";
+      channel.append(option);
+    }
+    const mode = label("Mode", document.createElement("select"));
+    mode.name = "mode";
+    ["Absolu (0–127)", "Relatif : 64 ± delta", "Relatif : complément à 2"].forEach((text, value) => {
+      const option = document.createElement("option");
+      option.value = value; option.textContent = text; mode.append(option);
+    });
+    const button = document.createElement("button");
+    button.type = "submit"; button.textContent = "Appliquer";
+    form.append(button);
+    const draft = () => ({ name: name.value, cc: cc.value, channel: +channel.value, mode: +mode.value });
+    form.addEventListener("input", () => {
+      assignmentDrafts.set(assignmentKey(assignmentBank, knob), draft());
+      document.getElementById("assign-status").textContent = "Modification en attente : cliquez sur Appliquer.";
+    });
+    form.addEventListener("submit", (e) => {
+      e.preventDefault();
+      if (!assignmentState || !form.reportValidity()) return;
+      const value = draft(), key = assignmentKey(assignmentBank, knob);
+      // Mirror the firmware limits; do not silently truncate names or coerce fractional CC values.
+      if (!/^[\x20-\x7e]{0,8}$/.test(value.name) || !Number.isInteger(+value.cc) || +value.cc < 0 || +value.cc > 119) {
+        document.getElementById("assign-status").textContent = "Utilisez un nom ASCII de 8 caractères maximum et un CC entier de 0 à 119.";
+        return;
+      }
+      assignmentDrafts.set(key, value);
+      assignmentPending.set(key, value);
+      button.disabled = true; button.textContent = "Application…";
+      document.getElementById("assign-status").textContent = "Application des réglages…";
+      post({ control: "configure", bank: assignmentBank, knob, ...value, cc: +value.cc });
+    });
+    rows.append(form);
+    assignmentRows.push({ name, cc, channel, mode, button });
+  }
+  document.getElementById("assign-bank").addEventListener("change", (e) => {
+    assignmentBank = +e.target.value;
+    renderAssignments();
+    post({ control: "bank", bank: assignmentBank });
+  });
+}
+
+export function message(m) {
+  if (m.profileResult) {
+    const r = m.profileResult, status = document.getElementById("profile-status");
+    profileBusy = false;
+    if (!r.ok) {
+      status.textContent = r.error;
+    } else if (r.action === "export") {
+      const blob = new Blob([encodeProfile(r.profile)], { type: "application/json" });
+      const url = URL.createObjectURL(blob), a = document.createElement("a");
+      a.href = url;
+      const slug = r.profile.name.replace(/[^a-zA-Z0-9_-]+/g, "-").replace(/^-+|-+$/g, "");
+      a.download = `${slug || "configuration"}.fm1-midi.json`;
+      document.body.append(a); a.click(); a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      status.textContent = "Fichier de configuration préparé. Conservez-le pour retrouver ces réglages.";
+    } else {
+      assignmentDrafts.clear(); assignmentPending.clear();
+      document.getElementById("profile-name").value = r.profile.name;
+      document.getElementById("profile-preview").hidden = true;
+      document.getElementById("profile-file").value = "";
+      profileImport = null;
+      status.textContent = `Configuration « ${r.profile.name} » chargée et enregistrée dans ce navigateur.`;
+      document.getElementById("assign-status").textContent = "Les 16 assignations ont été remplacées par le fichier.";
+      document.getElementById("assign-midi-event").textContent = "Tournez un encodeur sur la page Play pour voir son message MIDI ici.";
+    }
+    renderAssignments();
+  }
+  if (m.controlEvent) {
+    const e = m.controlEvent;
+    const movement = e.delta > 0 ? `+${e.delta}` : String(e.delta);
+    const mode = e.mode ? `mouvement ${movement}` : `valeur ${e.value}`;
+    const hex = e.bytes.map((b) => b.toString(16).padStart(2, "0").toUpperCase()).join(" ");
+    document.getElementById("assign-midi-event").textContent =
+      `Message ${e.sequence} · Banque ${"ABCD"[e.bank]} · KNOB ${e.knob + 1} · ${mode} → canal ${e.channel}, CC ${e.cc}, donnée ${e.value} (${hex}).`;
+  }
+  if (!m.controls) return;
+  const first = !assignmentState;
+  assignmentState = m.controls;
+  assignmentBank = m.controls.bank;
+  if (m.result) {
+    const r = m.result, key = assignmentKey(r.bank, r.knob);
+    if (r.ok && JSON.stringify(assignmentDrafts.get(key)) === JSON.stringify(assignmentPending.get(key)))
+      assignmentDrafts.delete(key);
+    assignmentPending.delete(key);
+    document.getElementById("assign-status").textContent = r.saved
+      ? `Banque ${"ABCD"[r.bank]}, encodeur ${r.knob + 1} : réglages appliqués et enregistrés dans ce navigateur.`
+      : r.ok ? "Réglages appliqués, mais la sauvegarde a échoué. Réessayez."
+      : "Configuration refusée : vérifiez le nom, le CC et le canal.";
+  } else if (first) {
+    document.getElementById("assign-status").textContent = "Prêt. Modifiez un encodeur puis cliquez sur Appliquer.";
+  }
+  renderAssignments();
+}
+
 export function attach() {
   senseKeys();
   keyboard();
   names();
   masterStart();
+  assignmentEditor();
+  profileEditor();
 }

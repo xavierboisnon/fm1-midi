@@ -1,0 +1,167 @@
+/* SPDX-License-Identifier: MPL-2.0 */
+/* Explicit little-endian configuration wire format and fm1-base companion file hooks. */
+static uint8_t config_transfer[CONFIG_WIRE_SIZE] PLAT_POOL;
+static uint8_t config_readback[CONFIG_WIRE_SIZE] PLAT_POOL;
+static uint32_t config_received;
+static int config_file = -1;
+
+static uint32_t config_crc(const uint8_t *bytes, uint32_t n)
+{
+    uint32_t crc = 0xFFFFFFFFu;
+    while (n--) {
+        crc ^= *bytes++;
+        for (int bit = 0; bit < 8; bit++) crc = (crc >> 1) ^ ((crc & 1) ? 0xEDB88320u : 0);
+    }
+    return ~crc;
+}
+static void config_put16(uint8_t **p, uint16_t v) { *(*p)++ = (uint8_t)v; *(*p)++ = (uint8_t)(v >> 8); }
+static uint16_t config_get16(const uint8_t **p) { uint16_t v = (*p)[0] | (uint16_t)(*p)[1] << 8; *p += 2; return v; }
+
+static void configuration_pack(const project_t *project, uint8_t *dst)
+{
+    uint8_t *p = dst;
+    memcpy(p, "FMC2", 4); p += 4;
+    *p++ = project->bank;
+    for (int b = 0; b < 4; b++) for (int k = 0; k < 4; k++) {
+        *p++ = project->cc[b][k]; *p++ = project->controls[b][k].channel; *p++ = project->control_modes[b][k];
+        memcpy(p, project->controls[b][k].name, 9); p += 9;
+    }
+    for (int b = 0; b < 4; b++) for (int i = 0; i < NSWITCHES; i++) {
+        const switch_binding_t *s = &project->advanced.switches[b][i];
+        *p++ = s->type; *p++ = s->channel; *p++ = s->number; *p++ = s->on; *p++ = s->off; *p++ = s->toggle; *p++ = s->led;
+        memcpy(p, s->name, 9); p += 9;
+    }
+    for (int b = 0; b < 4; b++) for (int k = 0; k < 4; k++) {
+        const encoder_options_t *e = &project->advanced.encoders[b][k];
+        config_put16(&p, e->ramp_ms); *p++ = e->acceleration; *p++ = e->ignore_feedback;
+    }
+    for (int m = 0; m < NMACROS; m++) {
+        const macro_config_t *c = &project->advanced.macros[m];
+        memcpy(p, c->name, 9); p += 9; *p++ = c->count;
+        for (int i = 0; i < MACRO_STEPS; i++) {
+            const macro_step_t *s = &c->steps[i];
+            config_put16(&p, s->delay_ms); *p++ = s->type; *p++ = s->channel; *p++ = s->number; *p++ = s->value;
+        }
+    }
+    memcpy(p, project->advanced.name, 17);
+}
+
+int configuration_encode(uint8_t *dst, uint32_t len)
+{
+    if (!dst || len < CONFIG_WIRE_SIZE) return -1;
+    configuration_pack(&proj, dst);
+    return CONFIG_WIRE_SIZE;
+}
+
+static int configuration_unpack(const uint8_t *src, uint32_t len, project_t *next)
+{
+    if (!src || len != CONFIG_WIRE_SIZE || memcmp(src, "FMC2", 4)) return -1;
+    const uint8_t *p = src + 4;
+    *next = proj;
+    next->bank = *p++;
+    for (int b = 0; b < 4; b++) for (int k = 0; k < 4; k++) {
+        next->cc[b][k] = *p++; next->controls[b][k].channel = *p++; next->control_modes[b][k] = *p++;
+        memcpy(next->controls[b][k].name, p, 9); p += 9;
+    }
+    for (int b = 0; b < 4; b++) for (int i = 0; i < NSWITCHES; i++) {
+        switch_binding_t *s = &next->advanced.switches[b][i];
+        s->type = *p++; s->channel = *p++; s->number = *p++; s->on = *p++; s->off = *p++; s->toggle = *p++; s->led = *p++;
+        memcpy(s->name, p, 9); p += 9;
+    }
+    for (int b = 0; b < 4; b++) for (int k = 0; k < 4; k++) {
+        encoder_options_t *e = &next->advanced.encoders[b][k];
+        e->ramp_ms = config_get16(&p); e->acceleration = *p++; e->ignore_feedback = *p++;
+    }
+    for (int m = 0; m < NMACROS; m++) {
+        macro_config_t *c = &next->advanced.macros[m];
+        memcpy(c->name, p, 9); p += 9; c->count = *p++;
+        for (int i = 0; i < MACRO_STEPS; i++) {
+            macro_step_t *s = &c->steps[i];
+            s->delay_ms = config_get16(&p); s->type = *p++; s->channel = *p++; s->number = *p++; s->value = *p++;
+        }
+    }
+    memcpy(next->advanced.name, p, 17);
+    return project_valid(next) ? 0 : -1;
+}
+
+int configuration_apply(const project_t *next)
+{
+    if (configuration_busy()) return -3;
+    if (plat_store_save(OBJ_PROJ, next, sizeof *next)) return -2;
+    advanced_panic();
+    ui_configuration_loaded();           /* release legacy notes on their original channel before the swap */
+    uint32_t flags = plat_lock(); proj = *next; plat_unlock(flags);
+    controls_reset(); advanced_reset();
+    ui_configuration_loaded();
+    return 0;
+}
+
+int configuration_import(const uint8_t *src, uint32_t len)
+{
+    project_t next;
+    if (configuration_unpack(src, len, &next)) return -1;
+    return configuration_apply(&next);
+}
+
+int profile_present(int slot)
+{
+    project_t saved;
+    return slot >= 0 && slot < 4 && plat_store_load(OBJ_PROFILE0 + (uint32_t)slot, &saved, sizeof saved) == sizeof saved && project_valid(&saved);
+}
+int profile_save(int slot)
+{
+    if (slot < 0 || slot >= 4) return -1;
+    if (configuration_busy()) return -3;
+    return plat_store_save(OBJ_PROFILE0 + (uint32_t)slot, &proj, sizeof proj);
+}
+int profile_load(int slot)
+{
+    project_t saved;
+    if (slot < 0 || slot >= 4 || plat_store_load(OBJ_PROFILE0 + (uint32_t)slot, &saved, sizeof saved) != sizeof saved || !project_valid(&saved)) return -1;
+    return configuration_apply(&saved);
+}
+
+int app_file_busy(void) { return configuration_busy(); }
+uint32_t app_file_count(void) { return 5; }
+int app_file(uint32_t i, plat_file_info_t *f)
+{
+    static const char *names[] = {"configuration.fmc", "profile-1.fmc", "profile-2.fmc", "profile-3.fmc", "profile-4.fmc"};
+    if (i > 4) return -1;
+    f->name = names[i]; f->kind = PLAT_FK_SETTINGS; f->flags = PLAT_FF_READ | PLAT_FF_WRITE;
+    f->size = !i || profile_present((int)i - 1) ? CONFIG_WIRE_SIZE : 0;
+    f->room = CONFIG_WIRE_SIZE;
+    return 0;
+}
+int app_file_read(uint32_t i, uint32_t off, uint8_t *dst, uint32_t n)
+{
+    project_t saved;
+    if (i > 4 || off > CONFIG_WIRE_SIZE || n > CONFIG_WIRE_SIZE - off) return -1;
+    if (!i) configuration_pack(&proj, config_readback);
+    else {
+        if (plat_store_load(OBJ_PROFILE0 + i - 1, &saved, sizeof saved) != sizeof saved || !project_valid(&saved)) return -1;
+        configuration_pack(&saved, config_readback);
+    }
+    memcpy(dst, config_readback + off, n);
+    return 0;
+}
+int app_file_begin(uint32_t i, uint32_t size)
+{
+    if (i > 4 || size != CONFIG_WIRE_SIZE || configuration_busy()) return -1;
+    config_file = (int)i; config_received = 0;
+    return 0;
+}
+int app_file_write(uint32_t i, uint32_t off, const uint8_t *src, uint32_t n)
+{
+    if (config_file != (int)i || off != config_received || n > CONFIG_WIRE_SIZE - off) return -1;
+    memcpy(config_transfer + off, src, n); config_received += n;
+    return 0;
+}
+int app_file_commit(uint32_t i, uint32_t size, uint32_t crc)
+{
+    project_t next;
+    if (config_file != (int)i || config_received != CONFIG_WIRE_SIZE || size != CONFIG_WIRE_SIZE ||
+        configuration_busy() || config_crc(config_transfer, size) != crc || configuration_unpack(config_transfer, size, &next)) return -1;
+    config_file = -1;
+    return !i ? configuration_apply(&next) : plat_store_save(OBJ_PROFILE0 + i - 1, &next, sizeof next);
+}
+int app_file_delete(uint32_t i) { (void)i; return -1; }

@@ -20,6 +20,7 @@ a change to fm1-base's page shows here as an error, not as a page without its he
     tools/emu_page.py            (./build.sh --web runs it)
 """
 import re
+import shutil
 import sys
 from pathlib import Path
 
@@ -77,6 +78,11 @@ def main():
     if "end" in parts:
         page = once(page, "</main>", parts["end"] + "\n</main>", "</main>")
     PAGE.write_text(page)
+    # Application-owned modules shared by the emulator page and its worklet.
+    shutil.copy(ROOT / "app/web/emu/profile.js", PAGE.parent / "profile.js")
+    editor = ROOT / "editor/dist"
+    if editor.is_dir():
+        shutil.copytree(editor, PAGE.parent / "editor", dirs_exist_ok=True)
     print(f"emu      page: fm1-base's, with {', '.join(parts)} from {PARTS.relative_to(ROOT)}")
 
 
