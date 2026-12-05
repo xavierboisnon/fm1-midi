@@ -13,6 +13,14 @@ Preuves : **[C]** code ; **[T]** test observé ; **[F]** fichier utilisateur ins
 - 4 profils A/B, projet natif v5, migrations 2/3/4 avec padding réel ; codec FMC2 et transferts SysEx validés avant activation.
 - Éditeur React/TypeScript : brouillons, JSON, lecture/écriture/relecture, profils, ports explicites, gestion des conflits/déconnexion ; simulateur MIDI virtuel et Web MIDI. Guide : [EDITOR.md](EDITOR.md).
 
+## Ajout en cours : édition par BLE, USB musical conservé
+
+**[U]** L’utilisateur a installé un build sur son FM-1 : commandes Loopy fonctionnelles, puis feedback LED confirmé fonctionnel après vérification de configuration. Le package exact et les versions iPadOS/Loopy ne sont pas relevés. Cet essai précède l’installation BLE décrite ci-dessous.
+
+**[C]** Nouveau transport companion capability/fichiers sur BLE périphérique (pile JieLi standard), réponses vers le port demandeur, assemblage borné/timeout, fragmentation sortante, exclusion des commandes updater et protection des écritures concurrentes USB/BLE. Sources dans le sous-module `base`, fork `xavierboisnon/fm1-base`, branche `fm1-midi-ble`, commit `72f6e43`, y compris `device/companion_ble.c`. Éditeur : délai 4 s et libellé USB/Bluetooth. Procédure : [EDITOR.md](EDITOR.md#usb-vers-ipad-éditeur-sur-mac-par-bluetooth).
+
+**[T]** Package BLE `app/build/ctl.fwsc` (build `4B355ABD`, SHA-256 `6977eeff293ece788dca6380b3a881373eb018e7fb81bc064ee239d9a417f758`) installé par l’agent le 2026-12-05 après confirmation explicite : écriture 100 %, redémarrage, résultat `done: the FM-1 runs FM-1_600`, puis `--info` : `FM-1_600 [running]`, port Felucca. Première tentative sans appareil détecté, aucune écriture ; nouvelle tentative après reconnexion réussie. **[H]** Tester maintenant écran/commandes, Mac Bluetooth + iPad USB, reconnexion, lecture/écriture/relecture et LEDs. Pile expérimentale `ble_stack = "own"` exclue de ce transport.
+
 ## Travail en cours : préparation de Loopy Pro
 
 **[U]** Usage prévu : USB vers iPad, Loopy Pro annoncé à jour et iPadOS version précédente ; versions exactes à relever. Aucun accès direct à l'iPad dans cette session.
@@ -21,7 +29,11 @@ Preuves : **[C]** code ; **[T]** test observé ; **[F]** fichier utilisateur ins
 
 **Prochaine entrée attendue [U]** : export avec un encodeur CC associé au volume d'une boucle. **[P/H]** Préparer ensuite une copie configurée et valider son import ; port FM-1, mapping continu et feedback restent non validés. Aucun générateur Loopy implémenté. Garder les exports privés et intacts.
 
-## Dernière validation connue [T]
+## Validation du transport BLE [T]
+
+Au 2026-12-05 : **35 groupes applicatifs réussis**, incluant le nouveau test companion BLE ; après finalisation du codec, test ciblé rejoué avec AddressSanitizer/UndefinedBehaviorSanitizer (transfert 3 134 octets, relecture, MTU 20, réessai, routage USB/BLE, propriétaire/expiration, bornes/timeout et commandes refusées), codec BLE avec 20 050 événements aléatoires et régression companion existante réussis. Build matériel BLE final et empreinte : `app/build/BLE-CONFIG-REPORT.md`, `SHA256SUMS-BLE-CONFIG`. Installation physique réussie décrite ci-dessus ; échanges de configuration réels Mac BLE + iPad USB et navigateur par BLE non vérifiés. Les 35 groupes incluent le typecheck/build React et le WASM, pas un nouveau parcours Chromium automatisé.
+
+## Dernière validation antérieure [T]
 
 Au 2026-12-05 : **34 groupes applicatifs réussis**, incluant simulations OTA/update-loader ; typecheck/build React et parcours Chromium deux onglets → SysEx → WASM → relecture, CC/Note, profil, conflit et déconnexion réussis. L'audit initial fm1-base comptait séparément 193 groupes réussis ; il n'a pas été rejoué pour chaque modification.
 
@@ -29,7 +41,7 @@ SDK/toolchain épinglés récupérés **avec autorisation**, sous `base/.toolcha
 
 ## Limites / non validé [C/H]
 
-- Aucun flash ni essai FM-1/iPad réalisé ; bootloader/BSP non modifiés. Matériel rapporté et règles impératives : `AGENTS.md` ; backup : [BACKUP.md](BACKUP.md).
+- Installation et essai FM-1/Loopy rapportés par l’utilisateur ; installation BLE par l’agent décrite ci-dessus ; aucun remplacement du bootloader. Matériel rapporté et règles impératives : `AGENTS.md` ; backup : [BACKUP.md](BACKUP.md).
 - SELECT/ALGORITHM/PRESET/MASTER restent CTL ; pas de pickup MASTER, sélection de banque par MIDI entrant ou synchronisation automatique Loopy.
 - Feedback commun aux ports par canal/message, thru CTL conservé ; pas de couleurs LED arbitraires. Autosave CTL des valeurs reçues encore présent.
 - `plat_midi_out_link()` signale une nouvelle connexion USB, pas un débranchement immédiat ni une perte BLE. Livraison des Note Off sous coupure/saturation, débit réel, piles, LCD et pauses flash à tester.

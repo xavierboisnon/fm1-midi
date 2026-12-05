@@ -28,7 +28,7 @@ export class Client {
         this.companion = new Companion(input, {send: (bytes: Uint8Array) => {
             if (this.closed || input.state !== "connected" || output.state !== "connected") throw new Error("Port MIDI déconnecté.");
             output.send!(bytes);
-        }}, {timeout:1500, tries:2});
+        }}, {timeout:4000, tries:2});
     }
     async connect() {
         await Promise.all([this.input.open(), this.output.open()]);

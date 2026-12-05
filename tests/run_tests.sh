@@ -25,6 +25,7 @@ run() {
         FAIL=1
     fi
 }
+run companion-ble sh -c "$CC -std=gnu99 -Wall -Wextra -Wno-unused-function tests/host/companion_ble_test.c -o $OUT/companion_ble_test && $OUT/companion_ble_test"
 run controls sh -c "$CC -std=gnu99 -Wall -Wextra -Werror -DPLAT_HOST -Iapp -Iapp/dsp -Ibase/include \
     tests/host/controls_test.c -o $OUT/controls_test && $OUT/controls_test"
 run controls-smk37 sh -c "$CC -std=gnu99 -Wall -Wextra -Werror -DPLAT_HOST -DPLAT_SMK37=1 -Iapp -Iapp/dsp -Ibase/include \

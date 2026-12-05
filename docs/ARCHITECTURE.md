@@ -33,6 +33,8 @@ Flux : formulaire → modèle validé → client companion → Web MIDI ou port 
 - `editor/build.mjs` produit `editor/dist/` et copie vers `app/build/emu/editor/`. `tools/emu_page.py` adapte la page fm1-base et recopie le dist existant après build web.
 - `app/fm1.toml` active companion et les parties MIDI/port. `build.sh` est le wrapper racine inchangé ; `base/tools/build.py` compile les cibles.
 
+Le build BLE JieLi standard réutilise le codec streaming `base/bt/ble/ble_midi.c` dans `base/ble/midi/le_midi.c`. `base/device/companion_ble.c` assemble une requête périphérique (736 octets max, timeout 2 s), garde une réponse (384 octets max) et la fragmente en notifications adaptées au MTU. `radio.c` collecte et émet ; `main_fm1.c` appelle uniquement le décodage companion capability/fichiers, hors callbacks radio ; `unity.c` dirige la réponse USB/BLE. Une notification refusée est réessayée sans avancer. Les messages musicaux BLE attendent la fin de la réponse ; la liaison USB reste indépendante. Le transfert fichier conserve son propriétaire USB/BLE avec expiration après 10 s d’inactivité. La pile expérimentale own conserve son ancien comportement sans configuration BLE.
+
 ## Persistance et protocole [C/T]
 
 `project_t` natif : **3 220 octets FM-1**, 3 260 SMK-37 ; maximum `PLAT_STORE_MAX` = 3 840. Objets originaux conservés : projet `PLAT_GLOB`, calibration `0xDC000`, Bluetooth `0xDE000`. Profils FM-1 : quatre paires A/B de 8 Kio à `0x97000`, `0x99000`, `0x9B000`, `0x9D000` ; SMK-37 : `0xC2000`, `0xC4000`, `0xC6000`, `0xC8000`.

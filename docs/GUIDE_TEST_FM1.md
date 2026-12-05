@@ -2,7 +2,7 @@
 
 Procédure locale macOS, mise à jour le 2026-12-05. Les commandes se lancent depuis la racine du dépôt **`fm1-ctl`**, là où se trouve `build.sh` (pas depuis le dossier parent `fm1-lab1`).
 
-Les builds USB/BLE et les tests logiciels ont réussi. L'installation sur le FM-1, son écran et la connexion à Loopy sur iPad restent à valider. Le détail des preuves est dans [PROJECT_STATE.md](PROJECT_STATE.md), la matrice d'essai dans [VALIDATION.md](VALIDATION.md).
+Un premier build a été installé et testé avec Loopy par l’utilisateur. Les nouvelles modifications, dont l’édition Bluetooth depuis le Mac, nécessitent leur propre validation physique ; voir [EDITOR.md](EDITOR.md#usb-vers-ipad-éditeur-sur-mac-par-bluetooth). Le détail des preuves est dans [PROJECT_STATE.md](PROJECT_STATE.md), la matrice d'essai dans [VALIDATION.md](VALIDATION.md).
 
 ## 1. Prérequis
 
@@ -162,6 +162,8 @@ L'installateur demande normalement au firmware de passer en mise à jour automat
 En cas d'erreur, conserver la sortie exacte. Si l'installateur indique que l'appareil est resté dans le loader et demande de reprendre, suivre son message pour relancer **le même package**. En cas d'identité inattendue, écran vide ou boot incertain, arrêter la procédure et diagnostiquer ; ne pas lancer de restauration complète, de rescue ni d'installation de bootloader par défaut.
 
 ## 6. Configurer puis essayer dans Loopy
+
+Pour configurer depuis le Mac par Bluetooth tout en gardant l’USB vers l’iPad, suivre la [procédure Bluetooth complète de l’éditeur](EDITOR.md#usb-vers-ipad-éditeur-sur-mac-par-bluetooth) : activation radio, connexion macOS, ports de l’éditeur, lecture/envoi/relecture et dépannage.
 
 1. Sur le Mac, ouvrir l'éditeur local. Choisir **Autoriser MIDI USB / SysEx**, autoriser SysEx et sélectionner les ports physiques du FM-1. Le simulateur n'est pas nécessaire pour cette connexion.
 2. Lire la configuration, créer un encodeur CC absolu et un bouton Note ou CC, puis envoyer la configuration. Exporter le JSON pour conserver le mapping. Relâcher les commandes et arrêter lecture/macros avant le transfert.

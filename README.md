@@ -1,6 +1,6 @@
 # FM1 MIDI — fork de CTL-1
 
-Ce fork ajoute des encodeurs configurables, actions CC/Note/PC, banques, feedback LED, macros et quatre profils, avec un éditeur React/TypeScript par MIDI SysEx. Ces fonctions sont testées dans le firmware simulé ; **aucun firmware n'a été installé sur le FM-1 physique** et les packages matériels sont compilés mais restent à valider sur appareil.
+Ce fork ajoute des encodeurs configurables, actions CC/Note/PC, banques, feedback LED, macros et quatre profils, avec un éditeur React/TypeScript par MIDI SysEx. Ces fonctions sont testées dans le firmware simulé ; **un premier build a été installé et testé avec Loopy par l’utilisateur** ; les nouvelles modifications nécessitent leur propre validation matérielle.
 
 - [Guide : prérequis, émulateur et refresh, build, installation FM-1 et essai Loopy](docs/GUIDE_TEST_FM1.md)
 - [Essayer l'éditeur et l'émulateur local](docs/EDITOR.md)

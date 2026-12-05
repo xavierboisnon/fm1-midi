@@ -46,14 +46,15 @@ History uses descriptive subjects, sometimes prefixed with `base:` or `docs:`; C
 
 ## Target Hardware
 
-The following describes the user's device, as reported by the user; it has not been independently verified in this repository:
+Hardware reference for the user's FM-1: **[F]** M-Flasher device-info screenshot inspected in chat on 2026-12-05, following a fresh user-run check:
 
-- Device: M-VAVE FM-1
-- Flash: Puya P25Q80 (`0x856014`)
-- Flash capacity: 1 MiB
-- Bootloader: `m-bootloader 2.4-395e6cc`
-- LCD revision: unknown
-- Front panel: newer M-VAVE logo
+- Model: FM-1; running firmware: FM-1 600; firmware check: OK.
+- Flash JEDEC ID: `0x856014`, capacity: 1 MiB (Puya P25Q80 per the pinned supported flash map).
+- Bootloader: `m-bootloader 2.4-395e6cc`.
+- LCD revision: unknown; preserve both drivers/detection. Never infer LCD revision from flash ID or logo.
+- **[U]** Original backup accessible, reconfirmed in this chat on 2026-12-05; location/hash in `docs/BACKUP.md`.
+
+Reuse this inspected hardware reference for the same user device when USB identity lacks flash metadata. It is not a unique device identifier: recheck if another device is connected, hardware changes, or a fresh result conflicts. Always query connected USB identity before flashing. This reference does not authorize a flash; approval remains specific to device/package/hash.
 
 ## Development Guidelines
 

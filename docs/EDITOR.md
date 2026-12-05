@@ -35,11 +35,69 @@ Lire depuis l'appareil en présence de modifications demande confirmation. Une d
 
 JSON : `fm1-midi-configuration`, version 2, maximum 64 Kio. Les fichiers d'encodeurs version 1 sont importables, avec actions CTL par défaut ; leur nom doit tenir dans 16 caractères ASCII. Aucune troncature silencieuse. Les réglages généraux CTL-1 et les valeurs MIDI courantes ne passent pas dans ce format ; le canal Général dépend donc toujours de l'appareil de destination.
 
-## Utiliser le port physique plus tard
+## USB vers iPad, éditeur sur Mac par Bluetooth
 
-**[V-code]** Le bouton **Autoriser MIDI USB / SysEx** appelle Web MIDI avec permission SysEx, puis demande une sélection explicite entrée/sortie. Le client vérifie l'identité de schéma FM1 MIDI v2 avant d'autoriser lecture/écriture. Il expose uniquement la configuration, sans flashage.
+Le build Bluetooth `app/build/ctl.fwsc` avec transport de configuration BLE a été installé sur le FM-1 le 2026-12-05 : écriture et redémarrage réussis, identité USB `FM-1_600` vérifiée. Le parcours Bluetooth ci-dessous reste à valider physiquement. La variante `ctl-usb.fwsc` ne contient pas la radio.
 
-**[H]** Le port USB réel, Loopy Pro et le navigateur de l'iPad n'ont pas été testés. Le firmware d'origine du FM-1 ne fournit pas ce schéma ; il ne fonctionnera pas avec cet éditeur. Les packages matériels compilés passent les contrôles logiciels ; un essai matériel et une autorisation de flash séparée restent nécessaires.
+### 1. Préparer le FM-1 et le serveur de l’éditeur
+
+1. Allumer le FM-1 et le garder alimenté. Pour utiliser Loopy en parallèle, brancher son USB à l’iPad ; le câble USB vers le Mac n’est pas nécessaire à l’édition Bluetooth.
+2. Sur le FM-1, ouvrir **Setup** avec le bouton global (globe), puis tourner **SELECT** jusqu’à la page **Bluetooth**. Si l’écran indique **Bluetooth off**, tourner **KNOB 4** pour l’activer. Attendre la fin de **Bluetooth starting**. Si l’écran indique **Bluetooth stopped**, suivre l’instruction **SAVE** affichée. La zone **Computer or tablet** indique l’état de la connexion du Mac.
+3. Libérer la connexion Bluetooth si un autre ordinateur ou une tablette utilise déjà le FM-1. Fermer M-Flasher et les autres éditeurs utilisant l’appareil.
+4. Si le serveur local n’est pas déjà lancé, ouvrir Terminal et exécuter :
+
+```sh
+cd /Users/xb/labo/jeff/projects/dir1/fm1-lab1/fm1-ctl
+.venv/bin/python -m http.server 8000 --bind 127.0.0.1 --directory app/build/emu
+```
+
+Garder ce terminal ouvert. Si le port 8000 est déjà occupé par le serveur de ce dossier, utiliser celui-ci. L’éditeur construit est disponible à l’étape 3 ; aucun rebuild ni émulateur n’est nécessaire pour configurer le matériel avec ces fichiers existants.
+
+### 2. Connecter le Bluetooth MIDI dans macOS
+
+1. Activer le Bluetooth du Mac et ouvrir **Configuration audio et MIDI** (Spotlight : `⌘ Espace`, puis saisir ce nom).
+2. Choisir **Fenêtre → Afficher le studio MIDI**, puis cliquer sur **Configurer Bluetooth** dans le studio MIDI.
+3. Dans la liste des appareils Bluetooth MIDI, repérer le FM-1 (par exemple **FM-1 XXXX**) et cliquer sur **Connecter**. Attendre l’état connecté. Cette connexion se fait dans le studio MIDI ; activer seulement le Bluetooth dans les Réglages système ne suffit pas.
+4. Vérifier la connexion dans la zone **Computer or tablet** de la page Bluetooth du FM-1.
+
+Référence macOS : [configurer des appareils Bluetooth MIDI — Apple](https://support.apple.com/en-mide/guide/audio-midi-setup/ams33f013765/mac).
+
+### 3. Connecter l’éditeur aux deux ports Bluetooth
+
+1. Dans **Chrome sur le Mac**, ouvrir <http://localhost:8000/editor/>. Recharger avec **⌘⇧R** pour utiliser la version actuelle.
+2. Cliquer sur **Autoriser MIDI USB / Bluetooth / SysEx** et accepter l’accès MIDI avec SysEx demandé par le navigateur.
+3. Dans **Entrée MIDI**, choisir le port Bluetooth du FM-1 connecté à l’étape 2. Dans **Sortie MIDI**, choisir le port Bluetooth de ce même appareil. Si un port USB apparaît aussi, choisir les deux ports Bluetooth pour cet essai.
+4. Cliquer sur **Connecter** et attendre **Connecté. Cliquez sur Lire pour charger les réglages, ou envoyez votre brouillon explicitement.**
+
+### 4. Recevoir la configuration : FM-1 → Mac
+
+1. Cliquer sur **Lire depuis le FM-1** et attendre **Configuration lue depuis le FM-1.**
+2. Si un brouillon modifié est déjà présent, la lecture demande de confirmer son remplacement. Exporter ce brouillon si nécessaire, puis cliquer sur **Remplacer le brouillon** pour afficher les réglages reçus.
+3. Cliquer sur **Exporter JSON** pour garder une copie locale avant modification. Lire ou exporter ne change pas la configuration du FM-1.
+
+### 5. Envoyer la configuration : Mac → FM-1
+
+1. Partir de la configuration lue, puis modifier les banques, encodeurs, boutons ou macros. Pour restaurer un JSON, utiliser **Importer JSON**, puis confirmer **Remplacer le brouillon** ; l’import seul n’envoie rien au FM-1.
+2. Relâcher touches et boutons et arrêter la lecture du séquenceur et les macros du FM-1.
+3. Cliquer sur **Envoyer la configuration**. Attendre **Configuration envoyée, sauvegardée et relue.** L’éditeur écrit, relit automatiquement et compare le résultat au brouillon.
+4. Tester une modification simple sur l’appareil, par exemple le nom ou le CC d’un encodeur. Une lecture manuelle supplémentaire avec **Lire depuis le FM-1** permet de vérifier les valeurs affichées.
+
+L’envoi active et sauvegarde la configuration courante. **Sauvegarder le brouillon 1–4**, dans l’onglet Profils, écrit seulement un emplacement de profil sans l’activer. Les sauvegardes flash peuvent interrompre brièvement le traitement : configurer hors d’une prise importante.
+
+### Si la connexion ou le transfert échoue
+
+- **FM-1 absent du studio MIDI** : vérifier son alimentation, l’état Bluetooth de sa page Setup et qu’un autre ordinateur/tablette n’occupe pas sa connexion ; relancer la recherche Bluetooth du studio MIDI.
+- **Connecté mais “No MIDI yet” sur le FM-1** : rouvrir Configuration audio et MIDI, comme indiqué à l’écran, puis vérifier sa connexion Bluetooth MIDI.
+- **Ports absents de l’éditeur** : connecter d’abord le FM-1 dans le studio MIDI, puis recliquer sur **Autoriser MIDI USB / Bluetooth / SysEx** et sélectionner les deux ports. Vérifier les permissions MIDI/SysEx du site dans Chrome si l’accès avait été refusé.
+- **Appareil occupé** : relâcher les commandes et arrêter séquenceur/macros, puis réessayer l’envoi.
+- **Délai dépassé ou déconnexion** : exporter le brouillon avant de recharger ; vérifier la liaison dans le studio MIDI, puis reconnecter l’éditeur. Un transfert concurrent USB/BLE peut conserver son verrou jusqu’à 10 s d’inactivité. Si l’issue d’un envoi est incertaine, relire la configuration avant de renvoyer.
+- **Lecture différente du brouillon** : conserver le message exact et exporter le brouillon ; ne pas considérer l’envoi comme validé.
+
+Pour arrêter la liaison, cliquer sur **Déconnecter** dans la fenêtre Bluetooth MIDI de macOS. Pour reprendre plus tard, reconnecter dans le studio MIDI, puis sélectionner les ports dans l’éditeur et relire la configuration. Ne pas créer de renvoi MIDI sur le Mac ; les sorties musicales existantes restent communes USB/BLE.
+
+**[C]** Les requêtes capability/fichiers reçues par BLE sont traitées dans la boucle principale. Leurs réponses repartent par BLE, celles d’USB restent sur USB ; les SysEx de configuration BLE ne sont pas transmis à Loopy. USB continue à transporter les commandes musicales et le feedback. Les sorties musicales existantes restent communes USB/BLE ; ne pas créer de renvoi MIDI sur le Mac. Les écritures de fichiers concurrentes USB/BLE sont refusées jusqu’à fin ou expiration du transfert (10 s d’inactivité). L’éditeur dispose d’un délai de réponse de 4 s.
+
+**[C/H]** Ce transport est activé pour la pile Bluetooth JieLi utilisée par le build standard ; la variante expérimentale `ble_stack = "own"` n’est pas prise en charge. Les commandes de mise à jour restent sur USB. **L’essai réel Mac BLE + iPad USB reste à effectuer** : les tests logiciels et le build ne prouvent pas la compatibilité CoreMIDI de l’appareil.
 
 ## Construire et tester
 
