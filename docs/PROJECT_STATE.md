@@ -37,6 +37,8 @@ SDK/toolchain épinglés récupérés **avec autorisation**, sous `base/.toolcha
 
 ## Reproduire sans réexplorer
 
+Guide opératoire : [GUIDE_TEST_FM1.md](GUIDE_TEST_FM1.md) — prérequis, rebuild/refresh de l'émulateur, packages USB/BLE, installation locale et premier mapping Loopy. Ajout documentaire uniquement ; aucun nouveau build, test firmware ou flash effectué pour ce guide.
+
 Depuis la racine, avec dépendances déjà installées :
 
 ```sh

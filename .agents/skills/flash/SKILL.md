@@ -1,0 +1,27 @@
+---
+name: flash
+description: Verify and install an explicitly approved FM-1 firmware package.
+disable-model-invocation: true
+---
+
+# Flash FM-1
+
+Use `docs/GUIDE_TEST_FM1.md` sections 4–5 and `base/tools/fm1_install.py`; read only missing details. No source changes, automatic rebuild, bootloader installation or rescue workflow.
+
+Before approval, make the operation concrete:
+- Identify the connected hardware over USB with `.venv/bin/python base/tools/fm1_install.py --info` (read-only); respect device-access permissions. Verify FM-1 target, reported flash JEDEC ID/revision and capacity against the pinned board's supported flash map and package. User-reported hardware is not a measured identity.
+- Known user report: Puya P25Q80 `0x856014`, 1 MiB, m-bootloader `2.4-395e6cc`; LCD revision unknown. Never infer LCD revision from chip ID/logo. Preserve both LCD drivers/detection; unknown LCD alone is acceptable only for a package preserving both. Stop on any revision affecting compatibility that cannot be established.
+- Verify exact `.fwsc` path, package model/identity, SHA-256, source/build provenance and successful relevant validation. Do not substitute `ctl.bin`, a bootloader package, or an upstream CTL release for this fork. Development identity `FM-1_600` alone cannot distinguish builds.
+- Confirm original backup is accessible per `docs/BACKUP.md`; keep private data out of output. Ensure USB data cable, stable power, no competing MIDI client and an installer path that preserves bootloader/calibration/Bluetooth storage. Stop if hardware, binary or procedure remains uncertain.
+
+Present device, exact package, hash and material validation limits; require explicit user confirmation for this exact flash. Invoking this skill alone is not confirmation. Reuse an existing explicit approval only if it covers this same device/package/hash. Sandbox approval is a separate requirement. Do all read-only preparation before asking.
+
+After confirmation:
+```sh
+.venv/bin/python base/tools/fm1_install.py app/build/ctl-usb.fwsc
+# Substitute only the approved package path; BLE package is ctl.fwsc.
+```
+
+Keep the installer's confirmation; do not pass `--yes` or `--force`. Never full-chip erase, overwrite the bootloader, or invoke rescue. Wait for write/reboot/identity verification, then check `--info`. Do not interrupt an active write. On failure retain the exact error and stop; no automatic recovery or alternate package. An interrupted update needs diagnosis and explicit approval to resume writing.
+
+Report package/hash, install result and post-boot identity; physical display/MIDI/Loopy behavior remains unverified until observed.

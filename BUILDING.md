@@ -1,5 +1,7 @@
 # Building Ctl
 
+Guide pratique en français pour ce fork : [émulateur et refresh, build, installation FM-1 et essai Loopy](docs/GUIDE_TEST_FM1.md).
+
 CTL-1 is an app on [fm1-base](https://github.com/charlesvestal/fm1-base) (`base/`, a git submodule, with
 felucca-bsp inside it). Clone with `--recursive`, or after cloning:
 
