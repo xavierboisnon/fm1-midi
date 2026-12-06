@@ -1,6 +1,6 @@
 # Décisions et contraintes
 
-Référence 2026-12-05. **[C]** implémenté/vérifié ; **[U]** exigence utilisateur ; **[P]** proposition non adoptée. Lire seulement les décisions pertinentes pour la tâche. État/limites : [PROJECT_STATE.md](PROJECT_STATE.md).
+Référence `f471e85`, 2026-12-06. **[C]** implémenté/vérifié ; **[U]** exigence utilisateur ; **[P]** proposition non adoptée. Lire seulement les décisions pertinentes pour la tâche. État/limites : [PROJECT_STATE.md](PROJECT_STATE.md).
 
 | Décision | Motif et conséquences |
 | --- | --- |

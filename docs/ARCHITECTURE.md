@@ -1,6 +1,6 @@
 # Architecture FM1 MIDI
 
-Référence : code `c05ed49`, vérifications du 2026-12-05. **[C]** source vérifiée ; **[T]** test observé ; **[F]** fichier utilisateur inspecté ; **[U]** information utilisateur ; **[H]** hypothèse non validée ; **[P]** proposition. État courant : [PROJECT_STATE.md](PROJECT_STATE.md) ; choix : [DECISIONS.md](DECISIONS.md).
+Référence : code `f471e85`, vérifications du 2026-12-06. **[C]** source vérifiée ; **[T]** test observé ; **[F]** fichier utilisateur inspecté ; **[U]** information utilisateur ; **[H]** hypothèse non validée ; **[P]** proposition. État courant : [PROJECT_STATE.md](PROJECT_STATE.md) ; choix : [DECISIONS.md](DECISIONS.md).
 
 ## Entrées et modules [C]
 

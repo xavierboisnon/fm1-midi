@@ -1,6 +1,6 @@
 # Roadmap — travail restant
 
-Mise à jour : 2026-12-05. Ce fichier décrit des **propositions [P]**, pas des fonctions livrées ni une autorisation de flash. Réalisations/preuves : [PROJECT_STATE.md](PROJECT_STATE.md) ; utilisation : [EDITOR.md](EDITOR.md).
+Mise à jour : 2026-12-06, après `f471e85`. Ce fichier décrit des **propositions [P]**, pas des fonctions livrées ni une autorisation de flash. Réalisations/preuves : [PROJECT_STATE.md](PROJECT_STATE.md) ; utilisation : [EDITOR.md](EDITOR.md).
 
 ## 1. Reprendre l'intégration Loopy
 
