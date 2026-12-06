@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: MPL-2.0 */
 /* Sparse overlays. Persistent assignments and MIDI runtime values are separate. */
+static uint8_t expression_base[SWITCH_KEYS], expression_owner[SWITCH_KEYS];
 static uint8_t mode_base[MODE_INPUTS], mode_owner[MODE_INPUTS];
 static uint8_t mode_values[NCONTROL_MODES][MODE_CONTROLS];
 static uint8_t mode_feedback[NCONTROL_MODES][NSWITCHES];
@@ -63,10 +64,13 @@ static void mode_overlay(uint8_t *owners, int mode)
 {
     for (int i = 0; i < MODE_INPUTS; i++)
         if (proj.modes.bindings[mode][i].kind != MAP_KEEP) owners[i] = (uint8_t)mode;
+    uint8_t *expressions=owners==mode_base?expression_base:expression_owner;
+    for (int k=0;k<SWITCH_KEYS;k++) if (proj.expression[mode][k].policy) expressions[k]=(uint8_t)mode;
 }
 static void modes_rebuild(void)
 {
     uint8_t old[MODE_INPUTS]; memcpy(old, mode_owner, sizeof old);
+    memcpy(expression_owner,expression_base,sizeof expression_owner);
     memcpy(mode_owner, mode_base, sizeof mode_owner);
     mode_active = mode_base_active;
     for (int h = 0; h < mode_hold_count; h++) {
@@ -80,18 +84,21 @@ static void modes_rebuild(void)
 }
 void modes_reset(void)
 {
+    memset(expression_base,255,sizeof expression_base); memset(expression_owner,255,sizeof expression_owner);
     memset(mode_ramps,0,sizeof mode_ramps);
     memset(mode_base, 255, sizeof mode_base); memset(mode_owner, 255, sizeof mode_owner);
     memset(mode_values, 64, sizeof mode_values); memset(mode_feedback, 0, sizeof mode_feedback);
     mode_hold_count = 0; mode_base_active = mode_active = proj.modes.startup;
     mode_master_owner = -2; mode_master_previous = -1; mode_master_caught = 0;
     if (proj.modes.enabled) mode_overlay(mode_base, mode_base_active);
+    memcpy(expression_owner,expression_base,sizeof expression_owner);
     memcpy(mode_owner, mode_base, sizeof mode_owner);
 }
 void modes_panic(void)
 {
     memset(mode_ramps,0,sizeof mode_ramps);
     mode_hold_count = 0;
+    memcpy(expression_owner,expression_base,sizeof expression_owner);
     memcpy(mode_owner, mode_base, sizeof mode_owner); mode_active = mode_base_active;
     mode_master_owner = -2;
 }
@@ -254,4 +261,10 @@ void modes_lights(uint32_t *buttons, uint32_t *keys, uint32_t *db, uint32_t *dk)
             if (mode_feedback[mode_owner[MODE_CONTROLS+i]][i]) *lit |= mask;
         }
     }
+}
+
+const expression_binding_t *modes_expression(int key)
+{
+    if (!proj.modes.enabled || key<0 || key>=SWITCH_KEYS || expression_owner[key]==255) return 0;
+    return &proj.expression[expression_owner[key]][key];
 }

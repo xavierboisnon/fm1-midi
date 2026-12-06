@@ -2,7 +2,7 @@
  * Copyright (C) 2026 Charles Vestal */
 /* Ctl settings: one flash object (OBJ_PROJ). Settings of another format, or none, give the defaults.
  * Part of the unity build, after app.h. */
-project_t proj;
+project_t proj PLAT_POOL;
 /* Byte-run envelope stays inside the existing transactional flash objects.
  * An incompressible configuration is rejected before activation, without writing. */
 static uint8_t project_storage[PLAT_STORE_MAX] PLAT_POOL;
@@ -10,7 +10,7 @@ int project_store_save(uint32_t obj, const project_t *p)
 {
     const uint8_t *src = (const uint8_t *)p;
     uint32_t in = 0, out = 8;
-    memcpy(project_storage, "FMP9", 4);
+    memcpy(project_storage, "FMPA", 4);
     uint32_t size = sizeof *p;
     for (int i = 0; i < 4; i++) project_storage[4+i] = (uint8_t)(size >> (8*i));
     while (in < size) {
@@ -40,7 +40,7 @@ int project_store_load(uint32_t obj, project_t *p)
     memset(p, 0, sizeof *p);
     instruments_defaults(&p->instruments);
     if (n < 0) return n;
-    if (n < 8 || (memcmp(project_storage, "FMP6", 4) && memcmp(project_storage, "FMP7", 4) && memcmp(project_storage, "FMP8", 4) && memcmp(project_storage, "FMP9", 4))) {
+    if (n < 8 || (memcmp(project_storage, "FMP6", 4) && memcmp(project_storage, "FMP7", 4) && memcmp(project_storage, "FMP8", 4) && memcmp(project_storage, "FMP9", 4) && memcmp(project_storage, "FMPA", 4))) {
         memcpy(p, project_storage, (uint32_t)n < sizeof *p ? (uint32_t)n : sizeof *p);
         if (p->format == 5u && (n == (int)__builtin_offsetof(project_t, modes) || n == (int)((__builtin_offsetof(project_t, modes)+3u)&~3u))) {
             memset(&p->modes, 0, sizeof p->modes); p->format = PROJ_FORMAT; return sizeof *p;
@@ -52,10 +52,12 @@ int project_store_load(uint32_t obj, project_t *p)
     int legacy = !memcmp(project_storage, "FMP6", 4);
     int v7 = !memcmp(project_storage, "FMP7", 4);
     int v8 = !memcmp(project_storage, "FMP8", 4);
+    int v9 = !memcmp(project_storage, "FMP9", 4);
+    uint32_t v9_size = (__builtin_offsetof(project_t, expression)+3u)&~3u;
     uint32_t old_size = (__builtin_offsetof(project_t, mode_details)+3u)&~3u;
     uint32_t v7_size = (__builtin_offsetof(project_t, instruments)+3u)&~3u;
     uint32_t v8_size = (__builtin_offsetof(project_t, instruments)+123u+3u)&~3u;
-    if (size != (legacy ? old_size : v7 ? v7_size : v8 ? v8_size : sizeof *p)) return -1;
+    if (size != (legacy ? old_size : v7 ? v7_size : v8 ? v8_size : v9 ? v9_size : sizeof *p)) return -1;
     while (in < (uint32_t)n && out < size) {
         uint8_t tag = project_storage[in++];
         uint32_t count = (tag & 127) + 1u;
@@ -84,6 +86,11 @@ int project_store_load(uint32_t obj, project_t *p)
     if (v8) {
         if (p->format != 8u || instruments_migrate_v5(&p->instruments,(const uint8_t *)&p->instruments)) return -1;
         p->format=PROJ_FORMAT;
+    }
+    if (v9) {
+        if (p->format != 9u) return -1;
+        memset(&p->expression, 0, sizeof p->expression);
+        p->format = PROJ_FORMAT;
     }
     return sizeof *p;
 }
@@ -160,7 +167,7 @@ void project_defaults(void)
 int project_valid(const project_t *p)
 {
     int b, k;
-    if (p->magic != PROJ_MAGIC || p->format != PROJ_FORMAT)
+    if (!expression_valid(p->expression) || p->magic != PROJ_MAGIC || p->format != PROJ_FORMAT)
         return 0;
     if (!advanced_valid(&p->advanced) || !modes_valid(&p->modes) || !mode_details_valid(&p->mode_details) || !instruments_valid(&p->instruments))
         return 0;

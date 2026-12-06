@@ -59,10 +59,12 @@ void ui_configuration_loaded(void) { }
 #include "project.c"
 #include "controls.c"
 #include "modes.c"
+#include "expression.c"
 #include "advanced.c"
 #include "configuration.c"
 
 #include "modes_checks.h"
+#include "expression_checks.h"
 #include "instruments_checks.h"
 
 static void advanced_tests(void)
@@ -291,6 +293,7 @@ int main(void)
     advanced_tests();
     modes_tests();
     instruments_tests();
+    expression_tests();
     puts("controls: configuration, channels, feedback, persistence, migration and atomic import passed");
     return 0;
 }

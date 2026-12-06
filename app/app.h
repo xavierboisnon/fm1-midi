@@ -25,7 +25,7 @@ enum { OBJ_PROJ, OBJ_PANEL, OBJ_BLE, OBJ_PROFILE0, OBJ_PROFILE1, OBJ_PROFILE2, O
 void ctl_send(uint32_t pkt, uint32_t to);   /* to: TO_USB | TO_BLE (and TO_SYNTH, TO_NOSYNTH); main loop or the tick.
                                           * Ctl's own notes (to USB or BLE) also play the synth */
 #define PROJ_MAGIC 0x4C544331u           /* "CTL1" */
-#define PROJ_FORMAT 9u                   /* 9: full-keyboard chooser; reads formats 2..8 */
+#define PROJ_FORMAT 10u                   /* 10: expressive keys; reads formats 2..9 */
 enum { CONTROL_ABSOLUTE, CONTROL_REL_OFFSET, CONTROL_REL_TWOS, CONTROL_NMODES };
 #define CONTROL_NAME_MAX 8
 #define CONTROL_PROFILE_BYTES (1 + NBANKS * NKNOBS * (3 + CONTROL_NAME_MAX + 1))
@@ -82,6 +82,26 @@ typedef struct {
     instrument_entry_t entries[NINSTRUMENTS];
 } instruments_config_t;
 #define INSTRUMENTS_WIRE_SIZE (3 + NINSTRUMENTS * (2 + INSTRUMENT_NAME_MAX + 1))
+/* Independent gesture mapping for the physical keyboard, per overlay. */
+typedef struct {
+    uint8_t policy;                     /* keep / classic / custom / disabled */
+    uint8_t action, channel, number, on, off, toggle;
+    uint8_t velocity, vel_min, vel_max, vel_curve; /* fixed/measured; curves linear/soft/hard */
+    uint8_t pressure, pressure_channel, pressure_number, minimum, maximum;
+    uint8_t curve, release, release_value; /* release: immediate / timed / hold */
+    uint8_t reserved;
+    uint16_t smoothing_ms, return_ms;
+} expression_binding_t;
+#define EXPRESSION_WIRE_SIZE (8 * SWITCH_KEYS * 24)
+const expression_binding_t *modes_expression(int key);
+int expression_valid(const expression_binding_t bindings[8][SWITCH_KEYS]);
+void expression_reset(void);
+void expression_panic(void);
+int expression_wanted(void);
+int expression_edge(int key, int down, int velocity);
+int expression_touch(int key, int down, int velocity);
+void expression_pressure(int key, int pressure);
+void expression_poll(void);
 #define NKNOBS 4
 #define NBANKS 4
 #define NTRACKS 4
@@ -138,6 +158,7 @@ typedef struct {
     modes_config_t modes;
     mode_details_t mode_details;
     instruments_config_t instruments;
+    expression_binding_t expression[8][SWITCH_KEYS];
 } project_t;
 
 extern project_t proj;
@@ -183,7 +204,8 @@ void ui_configuration_loaded(void);
 #define CONFIG_V3_SIZE (CONFIG_V2_SIZE + MODES_WIRE_SIZE)
 #define CONFIG_V4_SIZE (CONFIG_V3_SIZE + MODE_DETAILS_WIRE_SIZE)
 #define CONFIG_V5_SIZE (CONFIG_V4_SIZE + 123)
-#define CONFIG_WIRE_SIZE (CONFIG_V4_SIZE + INSTRUMENTS_WIRE_SIZE)
+#define CONFIG_V6_SIZE (CONFIG_V4_SIZE + INSTRUMENTS_WIRE_SIZE)
+#define CONFIG_WIRE_SIZE (CONFIG_V6_SIZE + EXPRESSION_WIRE_SIZE)
 int configuration_apply(const project_t *next);
 void advanced_cancel_control(int bank, int knob);
 int configuration_encode(uint8_t *dst, uint32_t len);
@@ -191,7 +213,7 @@ int configuration_import(const uint8_t *src, uint32_t len);
 #define APP_FILES
 #define APP_FILE_COUNT
 uint32_t app_file_count(void);
-#define APP_COMPANION_EXTRAS "editor=fm1-midi/6;schema=configuration/6"
+#define APP_COMPANION_EXTRAS "editor=fm1-midi/7;schema=configuration/7"
 int app_file(uint32_t i, plat_file_info_t *f);
 int app_file_read(uint32_t i, uint32_t off, uint8_t *dst, uint32_t n);
 int app_file_begin(uint32_t i, uint32_t size);

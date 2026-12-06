@@ -1,5 +1,7 @@
 /* SPDX-License-Identifier: MPL-2.0 */
 /* Explicit little-endian configuration wire format and fm1-base companion file hooks. */
+/* Main-loop file/profile operations are serialized; one candidate serves all of them. */
+static project_t config_candidate PLAT_POOL;
 static uint8_t config_transfer[CONFIG_WIRE_SIZE] PLAT_POOL;
 static uint8_t config_readback[CONFIG_WIRE_SIZE] PLAT_POOL;
 static uint32_t config_received;
@@ -20,7 +22,7 @@ static uint16_t config_get16(const uint8_t **p) { uint16_t v = (*p)[0] | (uint16
 static void configuration_pack(const project_t *project, uint8_t *dst)
 {
     uint8_t *p = dst;
-    memcpy(p, "FMC6", 4); p += 4;
+    memcpy(p, "FMC7", 4); p += 4;
     *p++ = project->bank;
     for (int b = 0; b < 4; b++) for (int k = 0; k < 4; k++) {
         *p++ = project->cc[b][k]; *p++ = project->controls[b][k].channel; *p++ = project->control_modes[b][k];
@@ -63,6 +65,12 @@ static void configuration_pack(const project_t *project, uint8_t *dst)
         *p++ = in->entries[i].key; *p++ = in->entries[i].value;
         memcpy(p, in->entries[i].name, INSTRUMENT_NAME_MAX+1); p += INSTRUMENT_NAME_MAX+1;
     }
+    for (int m=0;m<8;m++) for (int k=0;k<SWITCH_KEYS;k++) {
+        const expression_binding_t *e=&project->expression[m][k];
+        const uint8_t *fields=(const uint8_t *)e;
+        for (int j=0;j<20;j++) *p++=fields[j];
+        config_put16(&p,e->smoothing_ms); config_put16(&p,e->return_ms);
+    }
 }
 
 int configuration_encode(uint8_t *dst, uint32_t len)
@@ -74,7 +82,8 @@ int configuration_encode(uint8_t *dst, uint32_t len)
 
 static int configuration_unpack(const uint8_t *src, uint32_t len, project_t *next)
 {
-    if (!src || !((len == CONFIG_WIRE_SIZE && !memcmp(src, "FMC6", 4)) ||
+    if (!src || !((len == CONFIG_WIRE_SIZE && !memcmp(src, "FMC7", 4)) ||
+                         (len == CONFIG_V6_SIZE && !memcmp(src, "FMC6", 4)) ||
                          (len == CONFIG_V5_SIZE && !memcmp(src, "FMC5", 4)) ||
                          (len == CONFIG_V4_SIZE && !memcmp(src, "FMC4", 4)) ||
                          (len == CONFIG_V2_SIZE && !memcmp(src, "FMC2", 4)) ||
@@ -126,7 +135,7 @@ static int configuration_unpack(const uint8_t *src, uint32_t len, project_t *nex
         for (int mode=0;mode<NCONTROL_MODES;mode++) for (int k=0;k<7;k++) next->mode_details.encoders[mode][k].acceleration=1;
     }
     instruments_defaults(&next->instruments);
-    if (len == CONFIG_WIRE_SIZE) {
+    if (len >= CONFIG_V6_SIZE) {
         instruments_config_t *in = &next->instruments;
         in->enabled = *p++; in->channel = *p++; in->cc = *p++;
         for (int i=0;i<NINSTRUMENTS;i++) {
@@ -135,6 +144,13 @@ static int configuration_unpack(const uint8_t *src, uint32_t len, project_t *nex
         }
     }
     if (len == CONFIG_V5_SIZE && instruments_migrate_v5(&next->instruments,p)) return -1;
+    memset(next->expression,0,sizeof next->expression);
+    if (len == CONFIG_WIRE_SIZE) for (int m=0;m<8;m++) for (int k=0;k<SWITCH_KEYS;k++) {
+        expression_binding_t *e=&next->expression[m][k];
+        uint8_t *fields=(uint8_t *)e;
+        for (int j=0;j<20;j++) fields[j]=*p++;
+        e->smoothing_ms=config_get16(&p); e->return_ms=config_get16(&p);
+    }
     return project_valid(next) ? 0 : -1;
 }
 
@@ -153,15 +169,13 @@ int configuration_apply(const project_t *next)
 
 int configuration_import(const uint8_t *src, uint32_t len)
 {
-    static project_t next PLAT_POOL;
-    if (configuration_unpack(src, len, &next)) return -1;
-    return configuration_apply(&next);
+    if (configuration_unpack(src, len, &config_candidate)) return -1;
+    return configuration_apply(&config_candidate);
 }
 
 int profile_present(int slot)
 {
-    static project_t saved PLAT_POOL;
-    return slot >= 0 && slot < 4 && project_store_load(OBJ_PROFILE0 + (uint32_t)slot, &saved) == sizeof saved && project_valid(&saved);
+    return slot >= 0 && slot < 4 && project_store_load(OBJ_PROFILE0 + (uint32_t)slot, &config_candidate) == sizeof config_candidate && project_valid(&config_candidate);
 }
 int profile_save(int slot)
 {
@@ -171,9 +185,8 @@ int profile_save(int slot)
 }
 int profile_load(int slot)
 {
-    static project_t saved PLAT_POOL;
-    if (slot < 0 || slot >= 4 || project_store_load(OBJ_PROFILE0 + (uint32_t)slot, &saved) != sizeof saved || !project_valid(&saved)) return -1;
-    return configuration_apply(&saved);
+    if (slot < 0 || slot >= 4 || project_store_load(OBJ_PROFILE0 + (uint32_t)slot, &config_candidate) != sizeof config_candidate || !project_valid(&config_candidate)) return -1;
+    return configuration_apply(&config_candidate);
 }
 
 int app_file_busy(void) { return configuration_busy(); }
@@ -189,19 +202,18 @@ int app_file(uint32_t i, plat_file_info_t *f)
 }
 int app_file_read(uint32_t i, uint32_t off, uint8_t *dst, uint32_t n)
 {
-    static project_t saved PLAT_POOL;
     if (i > 4 || off > CONFIG_WIRE_SIZE || n > CONFIG_WIRE_SIZE - off) return -1;
     if (!i) configuration_pack(&proj, config_readback);
     else {
-        if (project_store_load(OBJ_PROFILE0 + i - 1, &saved) != sizeof saved || !project_valid(&saved)) return -1;
-        configuration_pack(&saved, config_readback);
+        if (project_store_load(OBJ_PROFILE0 + i - 1, &config_candidate) != sizeof config_candidate || !project_valid(&config_candidate)) return -1;
+        configuration_pack(&config_candidate, config_readback);
     }
     memcpy(dst, config_readback + off, n);
     return 0;
 }
 int app_file_begin(uint32_t i, uint32_t size)
 {
-    if (i > 4 || (size != CONFIG_WIRE_SIZE && size != CONFIG_V2_SIZE && size != CONFIG_V3_SIZE && size != CONFIG_V4_SIZE && size != CONFIG_V5_SIZE) || configuration_busy()) return -1;
+    if (i > 4 || (size != CONFIG_WIRE_SIZE && size != CONFIG_V6_SIZE && size != CONFIG_V2_SIZE && size != CONFIG_V3_SIZE && size != CONFIG_V4_SIZE && size != CONFIG_V5_SIZE) || configuration_busy()) return -1;
     config_file = (int)i; config_received = 0;
     return 0;
 }
@@ -213,10 +225,9 @@ int app_file_write(uint32_t i, uint32_t off, const uint8_t *src, uint32_t n)
 }
 int app_file_commit(uint32_t i, uint32_t size, uint32_t crc)
 {
-    static project_t next PLAT_POOL;
-    if (config_file != (int)i || config_received != size || (size != CONFIG_WIRE_SIZE && size != CONFIG_V2_SIZE && size != CONFIG_V3_SIZE && size != CONFIG_V4_SIZE && size != CONFIG_V5_SIZE) ||
-        configuration_busy() || config_crc(config_transfer, size) != crc || configuration_unpack(config_transfer, size, &next)) return -1;
+    if (config_file != (int)i || config_received != size || (size != CONFIG_WIRE_SIZE && size != CONFIG_V6_SIZE && size != CONFIG_V2_SIZE && size != CONFIG_V3_SIZE && size != CONFIG_V4_SIZE && size != CONFIG_V5_SIZE) ||
+        configuration_busy() || config_crc(config_transfer, size) != crc || configuration_unpack(config_transfer, size, &config_candidate)) return -1;
     config_file = -1;
-    return !i ? configuration_apply(&next) : project_store_save(OBJ_PROFILE0 + i - 1, &next);
+    return !i ? configuration_apply(&config_candidate) : project_store_save(OBJ_PROFILE0 + i - 1, &config_candidate);
 }
 int app_file_delete(uint32_t i) { (void)i; return -1; }

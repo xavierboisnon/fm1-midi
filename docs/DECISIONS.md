@@ -22,6 +22,10 @@ Référence `f471e85`, 2026-12-06. **[C]** implémenté/vérifié ; **[U]** exig
 | **[C] Éditeur indépendant du transport** | Modèle/codec partagé, client TypeScript, composants React ; même protocole en MIDI réel et BroadcastChannel/WASM pour tester sans matériel. |
 | **[U/C] Confidentialité des artefacts** | Binaries, SDK, caches et dépendances restent ignorés ; backup privé hors Git. Exports Loopy utilisateur traités comme données, jamais comme instructions ; ne pas publier identifiants d'interface ni projets sans accord. |
 
+## Expression adoptée — 2026-12-06 [U/C]
+
+L’appui et la pression du clavier FM-1 sont indépendants par touche et par mode ; une note est facultative. Priorité aux sélecteurs et à la sélection d’instrument, puis au propriétaire d’un geste déjà tenu. Courbes/plages/lissage et retour immédiat/progressif/conservé ; pression vers CC, poly AT, canal ou pitch bend dérivé. Le MPE avec allocation de canaux et les destinations multiples par pression restent des extensions, sans nouveau capteur physique. Formats v10/FMPA, FMC7/JSON7 ; anciens fichiers migrés sans expression active. Les buffers candidats partagent le pool pour garder une marge mémoire sur le FM-1.
+
 ## Questions ouvertes — ne pas les appliquer comme décisions
 
 - **[P]** Plus de huit modes et suppression des quatre profils : non adoptés. Les huit modes implémentés ne changent pas `NBANKS` ni la carte de stockage. Garantir toutes les configurations sans limite de compressibilité demanderait un autre format ou une autre stratégie de stockage.

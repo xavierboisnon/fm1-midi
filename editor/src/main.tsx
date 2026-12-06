@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 import React, { useEffect, useId, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
-import { BUTTONS, TYPES, MODE_TYPES, MODE_CONTROLS, JSON_MAX_BYTES, defaults, parse, validate } from "./model.js";
+import { BUTTONS, TYPES, MODE_TYPES, MODE_CONTROLS, JSON_MAX_BYTES, expressionBindingDefaults, defaults, parse, validate } from "./model.js";
 import { Access, Client } from "./client";
 import { accessFor } from "./client";
 import "./style.css";
@@ -13,7 +13,8 @@ type ModeBinding = {name:string;ramp:number;acceleration:number;ignoreFeedback:n
 type Modes = {enabled:number;startup:number;hold:number;names:string[];selectors:{mode:number;behavior:number}[];bindings:ModeBinding[][]};
 type InstrumentEntry = {key:number;value:number;name:string};
 type Instruments = {enabled:number;channel:number;cc:number;entries:InstrumentEntry[]};
-type Config = {instruments:Instruments;modes:Modes;format:string;version:number;name:string;bank:number;encoders:Encoder[];switches:Binding[];macros:{name:string;steps:Step[]}[]};
+type Expression = {policy:number;action:number;channel:number;number:number;on:number;off:number;toggle:number;velocity:number;velMin:number;velMax:number;velCurve:number;pressure:number;pressureChannel:number;pressureNumber:number;minimum:number;maximum:number;curve:number;release:number;releaseValue:number;reserved:number;smoothing:number;returnTime:number};
+type Config = {expression:Expression[][];instruments:Instruments;modes:Modes;format:string;version:number;name:string;bank:number;encoders:Encoder[];switches:Binding[];macros:{name:string;steps:Step[]}[]};
 const CHANNELS=Array.from({length:17},(_,i)=>i ? String(i) : "Général");
 const clone = <T,>(v:T):T => JSON.parse(JSON.stringify(v));
 const HELP = {
@@ -93,6 +94,7 @@ function InstrumentPreview({value,selected,choose}: {value:Instruments;selected:
 }
 function App() {
     const [instrument,setInstrument]=useState(-1);
+    const [expressionKey,setExpressionKey]=useState(0);
     const [mode,setMode]=useState(0), [modeInput,setModeInput]=useState(0), [selector,setSelector]=useState(0);
     const [config,setConfig]=useState<Config>(defaults());
     const [dirty,setDirty]=useState(false), [tab,setTab]=useState("Encodeurs"), [selected,setSelected]=useState(0), [macro,setMacro]=useState(0);
@@ -162,7 +164,7 @@ function App() {
             <div className="actions"><button id="read" disabled={busy||!client} onClick={read}>Lire depuis le FM-1</button><button id="send" className="primary" disabled={busy||!client} onClick={send}>Envoyer la configuration</button><button disabled={busy} onClick={exportFile}>Exporter JSON</button><label className="file">Importer JSON<input aria-label="Importer JSON" type="file" accept=".json,application/json" disabled={busy} onChange={ev=>{const f=ev.target.files?.[0];ev.target.value="";if(!f)return;if(f.size>JSON_MAX_BYTES){setStatus("Fichier trop volumineux (256 Kio).");return;}task(async()=>{setPending(parse(await f.text()));setStatus("Fichier vérifié : confirmez le remplacement du brouillon.");});}}/></label></div>
             {pending&&<aside><p>Remplacer le brouillon par « {pending.name||"Sans nom"} » ? Les changements non exportés seront perdus. L'appareil sera modifié uniquement après Envoyer.</p><button disabled={busy} onClick={()=>{setConfig(pending);setPending(null);setDirty(true);setStatus("Brouillon remplacé. Envoyez-le pour l'activer.");}}>Remplacer le brouillon</button><button onClick={()=>setPending(null)}>Annuler</button></aside>}
         </section>
-        <nav aria-label="Réglages">{["Instruments","Modes","Encodeurs","Boutons et touches","Macros","Profils","Aide"].map(t=><button key={t} aria-pressed={tab===t} onClick={()=>setTab(t)}>{t}</button>)}</nav>
+        <nav aria-label="Réglages">{["Instruments","Modes","Expression","Encodeurs","Boutons et touches","Macros","Profils","Aide"].map(t=><button key={t} aria-pressed={tab===t} onClick={()=>setTab(t)}>{t}</button>)}</nav>
         {tab==="Aide"&&<section aria-label="Aide de l’éditeur"><Guide/></section>}
         <fieldset disabled={busy} className="workspace" hidden={tab==="Aide"}>
         {tab==="Instruments"&&<><h2>Sélection d’instrument</h2><p>Maintenez la touche la plus à gauche avec le petit doigt, puis choisissez l’instrument avec une autre touche. Un seul CC est envoyé à l’appui, avec une valeur par instrument. Les contrôles gardent leurs affectations.</p>
@@ -176,6 +178,30 @@ function App() {
             <NameField label={`Nom T${i+2}`} max={5} value={entry.name} onChange={v=>update(c=>{c.instruments.entries[i].name=v;})}/><small>Valeur CC : {entry.value}</small>
         </div>)}</div></div></div>
         {config.instruments.enabled&&<p>La sélection est prioritaire sur les autres actions du clavier pendant le maintien. {config.modes.selectors[0].mode||config.switches.some((s,i)=>i%41===0&&s.type!==0)||config.modes.bindings.some(row=>![0,1].includes(row[8].kind))?"Attention : l’affectation existante de la touche 1 sera remplacée par le maintien de sélection.":""} Les sélecteurs et actions des autres touches sont temporairement remplacés pendant le choix.</p>}
+        </>}
+        {tab==="Expression"&&<><h2>Touches expressives</h2>
+        <p>Un appui peut activer un effet, puis la pression en doser l’intensité, sans jouer de note. Ces affectations fonctionnent sur toutes les pages du FM-1, y compris le séquenceur. Activez les modes pour les utiliser ; les sélecteurs de mode et la sélection d’instrument restent prioritaires.</p>
+        <div className="row"><Select label="Mode expressif à éditer" value={mode} options={Array.from({length:8},(_,i)=>`${i+1} ${config.modes.names[i]}`)} onChange={setMode}/><Select label="Touche expressive" value={expressionKey} options={Array.from({length:27},(_,i)=>`Touche ${i+1}`)} onChange={setExpressionKey}/></div>
+        {!config.modes.enabled&&<p>Les modes sont désactivés. Activez-les dans l’onglet Modes pour utiliser ces affectations.</p>}
+        {(()=>{
+            const b=config.expression[mode][expressionKey];
+            const patch=(key:keyof Expression,v:number)=>update(c=>{c.expression[mode][expressionKey][key]=v;});
+            return <><Select label="Affectation expressive" value={b.policy} options={["Conserver l’affectation expressive précédente","Reprendre les actions ordinaires","Personnaliser les gestes","Désactiver cette touche"]} onChange={v=>update(c=>{c.expression[mode][expressionKey]=v===2?{...expressionBindingDefaults(),policy:2}:{...expressionBindingDefaults(),...Object.fromEntries(Object.keys(expressionBindingDefaults()).map(k=>[k,0])),policy:v};})}/>
+            {b.policy===2&&<>
+            <button onClick={()=>update(c=>{c.expression[mode][expressionKey]={...expressionBindingDefaults(),policy:2,action:1,number:20,pressure:1,pressureNumber:21};})}>Exemple : effet CC20 + intensité CC21</button>
+            <article><h3>Appui et relâchement</h3><div className="row"><Select label="Action à l’appui" value={b.action} options={["Aucune — pression seule","CC","Note","Program Change"]} onChange={v=>update(c=>{Object.assign(c.expression[mode][expressionKey],{action:v,number:0,on:127,toggle:0});})}/>
+            {b.action!==0&&<><Select label="Canal de l’appui" value={b.channel} options={CHANNELS} onChange={v=>patch("channel",v)}/><NumberField label="Numéro de l’appui" value={b.number} max={b.action===1?119:127} onChange={v=>patch("number",v)}/></>}</div>
+            {[1,2].includes(b.action)&&<><div className="row"><Select label="Geste de l’appui" value={b.toggle} options={["Momentané — actif tant que tenu","Bascule — second appui pour arrêter"]} onChange={v=>patch("toggle",v)}/><Select label="Valeur / vélocité de l’appui" value={b.velocity} options={["Fixe","Vélocité mesurée"]} onChange={v=>patch("velocity",v)}/><NumberField label="Valeur fixe à l’appui" value={b.on} onChange={v=>patch("on",v)}/><NumberField label="Valeur au relâchement / vélocité Note Off" value={b.off} onChange={v=>patch("off",v)}/></div>
+            {b.velocity===1&&<div className="row"><NumberField label="Vélocité : début de plage" value={b.velMin} onChange={v=>patch("velMin",v)}/><NumberField label="Vélocité : fin de plage" value={b.velMax} onChange={v=>patch("velMax",v)}/><Select label="Courbe de vélocité" value={b.velCurve} options={["Linéaire","Douce","Dure"]} onChange={v=>patch("velCurve",v)}/></div>}</>}
+            </article><article><h3>Pression continue</h3><div className="row"><Select label="Destination de la pression" value={b.pressure} options={["Aucune","CC","Aftertouch polyphonique","Pression de canal","Pitch bend"]} onChange={v=>update(c=>{Object.assign(c.expression[mode][expressionKey],{pressure:v,pressureNumber:0,releaseValue:v===4?64:0});})}/>
+            {b.pressure!==0&&<><Select label="Canal de la pression" value={b.pressureChannel} options={CHANNELS} onChange={v=>patch("pressureChannel",v)}/>{[1,2].includes(b.pressure)&&<NumberField label={b.pressure===1?"CC de pression":"Note de l’aftertouch"} value={b.pressureNumber} max={b.pressure===1?119:127} onChange={v=>patch("pressureNumber",v)}/>}</>}</div>
+            {b.pressure!==0&&<><div className="row"><NumberField label="Valeur sans pression" value={b.minimum} onChange={v=>patch("minimum",v)}/><NumberField label="Valeur à pression maximale" value={b.maximum} onChange={v=>patch("maximum",v)}/><Select label="Courbe de pression" value={b.curve} options={["Linéaire","Douce","Dure"]} onChange={v=>patch("curve",v)}/><NumberField label="Lissage de pression (ms)" value={b.smoothing} max={2000} onChange={v=>patch("smoothing",v)}/></div>
+            <p>Inversez les deux valeurs pour inverser le geste. Le pitch bend utilise cette plage 0–127, convertie en MIDI 14 bits ; 64 est le centre. Cela ne mesure pas un mouvement latéral. Plusieurs touches sur le même canal partagent les CC, la pression de canal et le pitch bend.</p>
+            <div className="row"><Select label="Pression au relâchement" value={b.release} options={["Retour immédiat","Retour progressif","Conserver la dernière valeur"]} onChange={v=>patch("release",v)}/>{b.release!==2&&<NumberField label="Valeur de retour" value={b.releaseValue} onChange={v=>patch("releaseValue",v)}/ >}{b.release===1&&<NumberField label="Durée du retour (ms)" value={b.returnTime} max={5000} onChange={v=>patch("returnTime",v)}/>}</div></>}
+            </article><p>Appui et pression utilisent des destinations indépendantes. Pour une réverbération, activez l’effet à la main et affectez seulement la pression à son envoi : le relâchement coupe l’envoi et préserve la traîne. Les touches sans capteur analogique n’envoient pas de pression ; sans mesure de vélocité disponible, la vélocité générale sert de repli. Aucun MPE automatique.</p>
+            </>}
+            </>;
+        })()}
         </>}
         {tab==="Modes"&&<><h2>Huit modes</h2><p>Un mode applique uniquement ses affectations explicites. « Conserver » garde la dernière affectation. Les banques A–D restent le socle des commandes sans affectation de mode. Les noms utilisent les caractères ASCII.</p>
         <div className="row"><Select help="Active les huit modes. Désactivé : seuls les réglages classiques des banques A–D sont utilisés." label="Système de modes" value={config.modes.enabled} options={["Désactivé — banques classiques","Activé"]} onChange={v=>update(c=>{c.modes.enabled=v;})}/><Select help={HELP.startup} label="Mode au démarrage" value={config.modes.startup} options={Array.from({length:8},(_,i)=>`${i+1} ${config.modes.names[i]}`)} onChange={v=>update(c=>{c.modes.startup=v;})}/><NumberField help={HELP.threshold} label="Seuil du maintien (ms ; 0 = 300)" value={config.modes.hold} max={2000} onChange={v=>update(c=>{c.modes.hold=v;})}/></div>

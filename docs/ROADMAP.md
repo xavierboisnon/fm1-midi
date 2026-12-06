@@ -21,6 +21,10 @@ Implémentation et sémantique livrées en source : [EDITOR.md](EDITOR.md#huit-m
 
 Extensions proposées : plus de huit modes, garantie de capacité pour toutes les configurations entièrement remplies. La sélection de banque/mode par MIDI entrant reste à définir ; le retour d’instrument utilise déjà son canal/CC configuré, sans numéro réservé globalement.
 
+## Touches expressives : validation physique restante
+
+Implémentation en source et tests : [EDITOR.md](EDITOR.md#touches-expressives). Vérifier sur le FM-1 les frappes douces/rapides, pression des 20 touches analogiques, vélocité des sept autres, effet sans note dans chaque mode/page, bascule, note tenue pendant changement de mode, lissage et retour. Dans Loopy, associer séparément l’activation et le paramètre continu. MPE automatique et plusieurs destinations simultanées pour une même pression restent proposés, non implémentés. Pas d’autorisation de flash dans cette demande.
+
 ## 3. Fiabiliser avant usage matériel
 
 - Tester pression des files, saturation, coupure/reconnexion USB/BLE et reprise des Note Off ; le compteur USB actuel ne détecte pas immédiatement un débranchement.

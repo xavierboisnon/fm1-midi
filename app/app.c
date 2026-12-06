@@ -7,6 +7,7 @@
 #include "project.c"
 #include "controls.c"
 #include "modes.c"
+#include "expression.c"
 #include "advanced.c"
 #include "configuration.c"
 #include "engine.c"

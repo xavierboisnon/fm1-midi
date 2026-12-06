@@ -70,6 +70,7 @@ static void macro_stop(void)
 void advanced_panic(void)
 {
     macro_stop();
+    expression_panic();
     modes_panic();
     instruments_panic();
     for (int i = 0; i < NSWITCHES; i++) {
@@ -86,6 +87,7 @@ void advanced_panic(void)
 
 void advanced_reset(void)
 {
+    expression_reset();
     modes_reset();
     instruments_reset();
     memset(switch_state, 0, sizeof switch_state);
@@ -222,6 +224,7 @@ void advanced_lights(uint32_t *buttons, uint32_t *keys, uint32_t *db, uint32_t *
 
 void advanced_poll(void)
 {
+    expression_poll();
     uint32_t now = plat_ms(), link = plat_midi_out_link();
     if (link != advanced_usb_link) {
         advanced_panic(); memset(switch_feedback, 0, sizeof switch_feedback); advanced_usb_link = link;

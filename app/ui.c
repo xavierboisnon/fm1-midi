@@ -344,6 +344,7 @@ static void all_keys_up(void)
 }
 
 static void set_view(int v);
+static void touch_apply(void);
 int configuration_busy(void)
 {
     return plat_buttons() != 0 || plat_keys() != 0 || ui.playing || macro_run.active
@@ -356,6 +357,7 @@ int configuration_busy(void)
 void ui_configuration_loaded(void)
 {
     all_keys_up();
+    touch_apply();
     engine_panic();
     if (ui.sustain || ui.sus_lock) play(0xB0u, 64, 0);
     ui.playing = 0;
@@ -461,7 +463,7 @@ static void midi_in(void)
 /* velocity and aftertouch from the keys (fm1-base's lib/touch.h: MONK-1's sensing and pressure, with the
  * settings tuned on CTL-1). The scan samples the analog rows only while one of them is on. */
 #define touch_live touch_is_on()       /* the scan is sampling (plat_sense) */
-static int touch_wanted(void) { return proj.touch || proj.at_mode != AT_OFF; }
+static int touch_wanted(void) { return proj.touch || proj.at_mode != AT_OFF || expression_wanted(); }
 
 /* the sampling on or off as Touch asks; the keys change hands (touch.c or the digital edge): all up */
 static void touch_apply(void)
@@ -499,7 +501,7 @@ static void pressure(void)
     uint32_t i, now = plat_ms();
     uint8_t top = 0;
     touch_update();
-    if (proj.at_mode == AT_OFF || now - at_t < 5u)
+    if (now - at_t < 5u)
         return;
     at_t = now;
     for (i = 0; i < NKEYS; i++) {
@@ -507,6 +509,8 @@ static void pressure(void)
         int j;
         if (!touch_sensed(i))
             continue;
+        expression_pressure((int)i,touch_down(i)?touch_pressure(i):0);
+        if (proj.at_mode==AT_OFF) continue;
         if (!touch_down(i) || ui.kmode[i] == KM_NONE) {
             at_sent[i] = 0;
             continue;
@@ -534,6 +538,9 @@ static void touch_events(void)
     if (!touch_live)
         return;
     while (touch_take(&e)) {
+        if (!instruments_blocked(e.key) && !instruments_modifier(e.key) && !modes_selector(e.key) &&
+            !switch_is_owned(e.key) && ui.kmode[e.key]==KM_NONE &&
+            expression_touch(e.key,e.type==TOUCH_PRESS,e.vel)) continue;
         if (ui.view == V_SEQ)
             continue;
         if (e.type == TOUCH_PRESS) {
@@ -1274,6 +1281,11 @@ static void input(void)
     for (i = 0; i < NKEYS; i++)
         if (ch >> i & 1u) {
             if (instruments_event((int)i, (keys >> i) & 1u)) continue;
+            if (!modes_selector((int)i) && !switch_is_owned((int)i) && ui.kmode[i]==KM_NONE &&
+                expression_edge((int)i,(keys>>i)&1u,touch_live && touch_sensed(i)?0:((touch_live && touch_vel_contact(i))?touch_vel_contact(i):proj.vel))) {
+                ui.act_t=plat_ms();
+                continue;
+            }
             if ((switch_is_custom((int)i) || switch_is_owned((int)i)) && switch_event((int)i, (keys >> i) & 1u))
                 continue;
             if (ui.view != V_SEQ && touch_live && touch_sensed(i))

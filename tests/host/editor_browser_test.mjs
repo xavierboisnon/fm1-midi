@@ -214,6 +214,23 @@ try {
   const mobileModes=await editorCDP("Page.captureScreenshot",{format:"png",captureBeyondViewport:true});
   await writeFile("app/build/tests/editor-modes-mobile.png",Buffer.from(mobileModes.data,"base64"));
   await editorCDP("Emulation.setDeviceMetricsOverride",{width:1100,height:1100,deviceScaleFactor:1,mobile:false});
+  // Configure the expressive preset, transfer/re-read it, then use actual sensor input.
+  await click("Expression");await field("Mode expressif à éditer",0);await field("Touche expressive",4);
+  await field("Affectation expressive",2);await click("Exemple : effet CC20 + intensité CC21");
+  await field("Canal de l’appui",4);await field("Canal de la pression",4);
+  await field("Lissage de pression (ms)",100);await field("Pression au relâchement",1);await field("Durée du retour (ms)",300);
+  await click("Envoyer la configuration");await ready("document.getElementById('status').textContent.includes('envoyée, sauvegardée et relue') && !document.getElementById('send').disabled");
+  assert.equal(await ev("document.querySelector('[aria-label=\"CC de pression\"]').value"),"21");
+  await ev("observed=[]");await evaluate("send({type:'app',key:4,vel:100,press:0})");await delay(200);
+  await evaluate("send({type:'app',key:4,vel:100,press:900})");await delay(400);
+  await evaluate("send({type:'app',key:4,vel:0,press:0})");await delay(500);
+  await ready("observed.some(m=>m[0]===179&&m[1]===20&&m[2]===127) && observed.some(m=>m[0]===179&&m[1]===21&&m[2]>0) && observed.some(m=>m[0]===179&&m[1]===20&&m[2]===0)");
+  assert(await ev("!observed.some(m=>(m[0]&240)===144)"));
+  const expressionShot=await editorCDP("Page.captureScreenshot",{format:"png",captureBeyondViewport:true});
+  await writeFile("app/build/tests/editor-expression.png",Buffer.from(expressionShot.data,"base64"));
+  await editorCDP("Emulation.setDeviceMetricsOverride",{width:390,height:844,deviceScaleFactor:1,mobile:true});
+  assert(await ev("document.documentElement.scrollWidth<=window.innerWidth"));
+  await editorCDP("Emulation.setDeviceMetricsOverride",{width:1100,height:1100,deviceScaleFactor:1,mobile:false});
   // Instrument names/positions/values travel React -> SysEx -> WASM and back.
   await click("Instruments");await field("Sélection d’instrument",1);await field("Canal de sélection",16);await field("CC commun de sélection",102);
   assert.equal(await ev("document.querySelectorAll('.instrument-name input').length"),26);
