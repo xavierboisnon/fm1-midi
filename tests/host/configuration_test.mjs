@@ -15,7 +15,7 @@ const output={send(bytes){assert(bytes.length<=642);new Uint8Array(mem.buffer,ex
 const c=new Companion(input,output,{timeout:100,tries:1});
 const meta=JSON.parse(readFileSync((process.argv[2]||"app/build/emu/app.wasm")+".version.json","utf8"));
 assert.equal(meta.sha256,createHash("sha256").update(readFileSync(process.argv[2]||"app/build/emu/app.wasm")).digest("hex"));
-const hello=await c.hello();assert.equal(hello.name,"XKontrol");assert.equal(hello.appVersion,meta.version);assert.equal(hello.extras.schema,"configuration/7");assert.equal(hello.files,5);
+const hello=await c.hello();assert.equal(hello.name,"XKontrol");assert.equal(hello.appVersion,meta.version);assert.equal(hello.extras.schema,"configuration/8");assert.equal(hello.files,5);
 const files=await c.files();assert.equal(files[0].size,WIRE_SIZE);assert.equal(files[4].size,0);
 const original=await c.read(0);const initial=decode(original);initial.name="Mon FM1";assert.deepEqual(initial,defaults());
 const next=defaults();next.name="Loopy";next.bank=2;
@@ -29,6 +29,7 @@ next.modes.selectors[26]={mode:8,behavior:2};
 next.modes.bindings[7][0]={name:"Bus",ramp:1234,acceleration:2,ignoreFeedback:1,kind:4,channel:16,number:119,on:0,off:0,toggle:0,led:0};
 next.modes.bindings[7][48]={name:"Drums",ramp:0,acceleration:0,ignoreFeedback:0,kind:5,channel:2,number:60,on:100,off:0,toggle:1,led:3};
 Object.assign(next.expression[7][25],{policy:2,action:1,number:20,on:127,pressure:1,pressureNumber:21,maximum:127,smoothing:1234,returnTime:3456});
+next.pressure.keys[4]={light:920,firm:510};next.pressure.smoothing=123;
 const bytes=encode(next);await c.write(0,bytes);assert.deepEqual(decode(await c.read(0)),next); // C/JS cross-language golden vector
 await c.write(4,bytes);assert.equal((await c.files())[4].size,WIRE_SIZE);assert.deepEqual(decode(await c.read(4)),next);
 // Mode turns postpone autosave, including after the four-second quiet deadline.

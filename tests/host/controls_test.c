@@ -56,6 +56,9 @@ void ui_say(const char *a, const char *b) { (void)a; (void)b; }
 int configuration_busy(void) { return !!(test_buttons | test_keys); }
 void ui_configuration_loaded(void) { }
 #include "instruments.c"
+uint16_t touch_pressure_sample(uint32_t key) { (void)key; return 0; }
+uint8_t touch_pressure(uint32_t key) { (void)key; return 0; }
+#include "pressure.c"
 #include "project.c"
 #include "controls.c"
 #include "modes.c"
@@ -66,6 +69,31 @@ void ui_configuration_loaded(void) { }
 #include "modes_checks.h"
 #include "expression_checks.h"
 #include "instruments_checks.h"
+
+static void pressure_storage_tests(void)
+{
+    project_defaults();proj.pressure.keys[4]=(pressure_reference_t){.light=940,.firm=480};
+    proj.pressure.sensitivity=150;proj.pressure.smoothing_ms=123;
+    project_t expected=proj;
+    uint8_t bytes[CONFIG_WIRE_SIZE];assert(configuration_encode(bytes,sizeof bytes)==sizeof bytes);
+    project_defaults();assert(configuration_import(bytes,sizeof bytes)==0 && !memcmp(&proj,&expected,sizeof proj));
+    assert(profile_save(0)==0);project_defaults();assert(profile_load(0)==0 && !memcmp(&proj,&expected,sizeof proj));
+    assert(project_save()==0);project_defaults();assert(project_load()==0 && !memcmp(&proj,&expected,sizeof proj));
+    bytes[CONFIG_V7_SIZE]=2;assert(configuration_import(bytes,sizeof bytes)==-1 && !memcmp(&proj,&expected,sizeof proj));
+    configuration_encode(bytes,sizeof bytes);memcpy(bytes,"FMC7",4);
+    assert(configuration_import(bytes,CONFIG_V7_SIZE)==0 && proj.pressure.sensitivity==100);
+    /* Native format 10 includes two tail-padding bytes now occupied by the new suffix. */
+    proj.format=10;assert(project_save()==0);
+    uint32_t size=(offsetof(project_t,pressure)+3u)&~3u,in=8,out=0;
+    memcpy(saved,"FMPA",4);for(int j=0;j<4;j++)saved[4+j]=(uint8_t)(size>>(8*j));
+    while(out<size) {
+        uint32_t pos=in;uint8_t tag=saved[in++];uint32_t count=(tag&127)+1u,take=count<size-out?count:size-out;
+        saved[pos]=(uint8_t)((tag&128)|(take-1));in+=(tag&128)?1:take;out+=take;
+    }
+    saved_len=(int)in;assert(project_load()==0 && proj.format==PROJ_FORMAT && proj.pressure.threshold==4 && proj.pressure.sensitivity==100);
+    assert(!proj.pressure.keys[4].light);
+    puts("pressure storage: profiles, atomic validation, FMC7 and native v10 padding migration passed");
+}
 
 static void advanced_tests(void)
 {
@@ -294,6 +322,7 @@ int main(void)
     modes_tests();
     instruments_tests();
     expression_tests();
+    pressure_storage_tests();
     puts("controls: configuration, channels, feedback, persistence, migration and atomic import passed");
     return 0;
 }

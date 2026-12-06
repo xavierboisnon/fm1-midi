@@ -358,6 +358,7 @@ void ui_configuration_loaded(void)
 {
     all_keys_up();
     touch_apply();
+    pressure_reset();
     engine_panic();
     if (ui.sustain || ui.sus_lock) play(0xB0u, 64, 0);
     ui.playing = 0;
@@ -501,6 +502,7 @@ static void pressure(void)
     uint32_t i, now = plat_ms();
     uint8_t top = 0;
     touch_update();
+    pressure_update();
     if (now - at_t < 5u)
         return;
     at_t = now;
@@ -509,13 +511,13 @@ static void pressure(void)
         int j;
         if (!touch_sensed(i))
             continue;
-        expression_pressure((int)i,touch_down(i)?touch_pressure(i):0);
+        expression_pressure((int)i,touch_down(i)?pressure_value((int)i):0);
         if (proj.at_mode==AT_OFF) continue;
         if (!touch_down(i) || ui.kmode[i] == KM_NONE) {
             at_sent[i] = 0;
             continue;
         }
-        p = touch_pressure(i);
+        p = pressure_value((int)i);
         if (p > top)
             top = p;
         if (p != at_sent[i]) {
@@ -670,7 +672,7 @@ static int knob_get(int k)
     case K_TOUCH: return proj.touch;
     case K_CURVE: return proj.vel_curve;
     case K_ATM: return proj.at_mode;
-    case K_ATS: return proj.at_sens;
+    case K_ATS: return proj.pressure.mode==PRESSURE_STABLE?proj.pressure.sensitivity:proj.at_sens;
     case K_DEV: return btdev_pick();
     case K_BT: return !proj.ble_off;
     default: return 0;
@@ -693,7 +695,8 @@ static void knob_range(int k, int *lo, int *hi)
     case K_AOCT: *lo = 1; *hi = 3; break;
     case K_SOUND: case K_SNDIN: case K_TOUCH: case K_BT: *hi = 1; break;
     case K_DEV: *hi = btdev_count() > 1 ? btdev_count() - 1 : 0; break;
-    case K_CURVE: case K_ATS: *lo = -5; *hi = 5; break;
+    case K_CURVE: *lo = -5; *hi = 5; break;
+    case K_ATS: *lo=proj.pressure.mode==PRESSURE_STABLE?10:-5; *hi=proj.pressure.mode==PRESSURE_STABLE?200:5; break;
     case K_ATM: *hi = NAT - 1; break;
     case K_TEMPO: *lo = 40; *hi = 240; break;
     case K_ARP: *hi = 2; break;
@@ -799,6 +802,7 @@ static void knob_text(int k, char *b)
         break;
     case K_ATM: put_s(b, AT_NAME[v]); break;
     case K_CURVE: case K_ATS:
+        if (k==K_ATS && proj.pressure.mode==PRESSURE_STABLE) { put_s(put_u(b,(uint32_t)v),"%"); break; }
         if (v > 0)
             put_u(put_s(b, "+"), (uint32_t)v);
         else if (v < 0)
@@ -896,7 +900,10 @@ static void knob_set(int k, int v)
         case K_TOUCH: all_keys_up(); proj.touch = (uint8_t)v; touch_apply(); break;
         case K_ATM: at_off(); proj.at_mode = (uint8_t)v; touch_apply(); break;
         case K_CURVE: proj.vel_curve = (int8_t)v; touch_apply(); break;
-        case K_ATS: proj.at_sens = (int8_t)v; break;
+        case K_ATS:
+            if (proj.pressure.mode==PRESSURE_STABLE) proj.pressure.sensitivity=(uint8_t)v;
+            else proj.at_sens=(int8_t)v;
+            break;
         case K_DEV: btdev_choose(v); return;      /* (a choice, not a setting) */
         case K_BT:
             proj.ble_off = (uint8_t)!v;
@@ -1832,7 +1839,11 @@ static void draw_touch(void)
     cv_round(76, 79, 150, 9, 3, K_LINE);
     if (w)
         cv_round(76, 79, w < 6 ? 6 : w, 9, 3, K_COOL);
-    cv_text(10, 100, &FONT_XS, "F3 to C5 sense both; the top seven, velocity.", K_DIM);
+    cv_text(10, 100, &FONT_XS, proj.pressure.mode==PRESSURE_STABLE ? "Stable pressure" : "Added pressure after attack", K_DIM);
+    for (k=0;k<20;k++) if (touch_pressure_sample(k)) {
+        char *end=put_u(put_s(t,"T"),k+1); end=put_s(end," ADC "); put_u(end,touch_pressure_sample(k));
+        cv_text(10,118,&FONT_XS,t,K_DIM); break;
+    }
 }
 
 static int bt_bars(int rssi) { return rssi > -60 ? 3 : rssi > -75 ? 2 : 1; }   /* a device's signal */
@@ -2921,6 +2932,7 @@ void ui_init(void)
     ui.master_raw = (int32_t)plat_master();
     lcd_fill(0, 0, 240, 240, K_BG);
     touch_on(0);
+    pressure_reset();
     touch_apply();                       /* Touch as saved */
     synth_program();                     /* the saved program, which the screen shows */
 }

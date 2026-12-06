@@ -25,7 +25,7 @@ enum { OBJ_PROJ, OBJ_PANEL, OBJ_BLE, OBJ_PROFILE0, OBJ_PROFILE1, OBJ_PROFILE2, O
 void ctl_send(uint32_t pkt, uint32_t to);   /* to: TO_USB | TO_BLE (and TO_SYNTH, TO_NOSYNTH); main loop or the tick.
                                           * Ctl's own notes (to USB or BLE) also play the synth */
 #define PROJ_MAGIC 0x4C544331u           /* "CTL1" */
-#define PROJ_FORMAT 10u                   /* 10: expressive keys; reads formats 2..9 */
+#define PROJ_FORMAT 11u                   /* 11: stable pressure; reads formats 2..10 */
 enum { CONTROL_ABSOLUTE, CONTROL_REL_OFFSET, CONTROL_REL_TWOS, CONTROL_NMODES };
 #define CONTROL_NAME_MAX 8
 #define CONTROL_PROFILE_BYTES (1 + NBANKS * NKNOBS * (3 + CONTROL_NAME_MAX + 1))
@@ -102,6 +102,20 @@ int expression_edge(int key, int down, int velocity);
 int expression_touch(int key, int down, int velocity);
 void expression_pressure(int key, int pressure);
 void expression_poll(void);
+/* Stable references are independent of note-on velocity and never learn during a hold. */
+enum { PRESSURE_STABLE, PRESSURE_RELATIVE };
+typedef struct { uint16_t light, firm; } pressure_reference_t; /* both zero: factory starting points */
+typedef struct {
+    uint8_t mode, threshold, sensitivity, curve;
+    uint16_t smoothing_ms;
+    pressure_reference_t keys[SWITCH_KEYS];
+} pressure_config_t;
+#define PRESSURE_WIRE_SIZE (6 + SWITCH_KEYS * 4)
+void pressure_defaults(pressure_config_t *c);
+int pressure_valid(const pressure_config_t *c);
+void pressure_reset(void);
+void pressure_update(void);
+uint8_t pressure_value(int key);
 #define NKNOBS 4
 #define NBANKS 4
 #define NTRACKS 4
@@ -159,6 +173,7 @@ typedef struct {
     mode_details_t mode_details;
     instruments_config_t instruments;
     expression_binding_t expression[8][SWITCH_KEYS];
+    pressure_config_t pressure;
 } project_t;
 
 extern project_t proj;
@@ -205,7 +220,8 @@ void ui_configuration_loaded(void);
 #define CONFIG_V4_SIZE (CONFIG_V3_SIZE + MODE_DETAILS_WIRE_SIZE)
 #define CONFIG_V5_SIZE (CONFIG_V4_SIZE + 123)
 #define CONFIG_V6_SIZE (CONFIG_V4_SIZE + INSTRUMENTS_WIRE_SIZE)
-#define CONFIG_WIRE_SIZE (CONFIG_V6_SIZE + EXPRESSION_WIRE_SIZE)
+#define CONFIG_V7_SIZE (CONFIG_V6_SIZE + EXPRESSION_WIRE_SIZE)
+#define CONFIG_WIRE_SIZE (CONFIG_V7_SIZE + PRESSURE_WIRE_SIZE)
 int configuration_apply(const project_t *next);
 void advanced_cancel_control(int bank, int knob);
 int configuration_encode(uint8_t *dst, uint32_t len);
@@ -213,7 +229,7 @@ int configuration_import(const uint8_t *src, uint32_t len);
 #define APP_FILES
 #define APP_FILE_COUNT
 uint32_t app_file_count(void);
-#define APP_COMPANION_EXTRAS "editor=fm1-midi/7;schema=configuration/7"
+#define APP_COMPANION_EXTRAS "editor=fm1-midi/8;schema=configuration/8"
 int app_file(uint32_t i, plat_file_info_t *f);
 int app_file_read(uint32_t i, uint32_t off, uint8_t *dst, uint32_t n);
 int app_file_begin(uint32_t i, uint32_t size);

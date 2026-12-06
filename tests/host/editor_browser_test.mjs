@@ -231,6 +231,21 @@ try {
   await editorCDP("Emulation.setDeviceMetricsOverride",{width:390,height:844,deviceScaleFactor:1,mobile:true});
   assert(await ev("document.documentElement.scrollWidth<=window.innerWidth"));
   await editorCDP("Emulation.setDeviceMetricsOverride",{width:1100,height:1100,deviceScaleFactor:1,mobile:false});
+  // Stable pressure settings and per-key references survive the real editor transfer.
+  await click("Pression");await field("Mesure de pression",0);await field("Sensibilité de pression (%)",120);
+  await field("Lissage du capteur (ms)",40);await field("Seuil de pression (0–126)",6);
+  await field("Touche à régler",4);await field("Référence appui léger (ADC)",930);await field("Référence appui ferme (ADC)",510);
+  await click("Envoyer la configuration");await ready("document.getElementById('status').textContent.includes('envoyée, sauvegardée et relue') && !document.getElementById('send').disabled");
+  assert.equal(await ev("document.querySelector('[aria-label=\"Référence appui léger (ADC)\"]').value"),"930");
+  assert.equal(await ev("document.querySelector('[aria-label=\"Sensibilité de pression (%)\"]').value"),"120");
+  const pressureShot=await editorCDP("Page.captureScreenshot",{format:"png",captureBeyondViewport:true});
+  await writeFile("app/build/tests/editor-stable-pressure.png",Buffer.from(pressureShot.data,"base64"));
+  await editorCDP("Emulation.setDeviceMetricsOverride",{width:390,height:844,deviceScaleFactor:1,mobile:true});
+  assert(await ev("document.documentElement.scrollWidth<=window.innerWidth"));
+  await editorCDP("Emulation.setDeviceMetricsOverride",{width:1100,height:1100,deviceScaleFactor:1,mobile:false});
+  await field("Mesure de pression",1);
+  assert(await ev("document.querySelector('fieldset.workspace').textContent.includes('calcul historique')"));
+  await field("Mesure de pression",0);
   // Instrument names/positions/values travel React -> SysEx -> WASM and back.
   await click("Instruments");await field("Sélection d’instrument",1);await field("Canal de sélection",16);await field("CC commun de sélection",102);
   assert.equal(await ev("document.querySelectorAll('.instrument-name input').length"),26);

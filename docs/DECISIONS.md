@@ -31,3 +31,13 @@ L’appui et la pression du clavier FM-1 sont indépendants par touche et par mo
 - **[P]** Plus de huit modes et suppression des quatre profils : non adoptés. Les huit modes implémentés ne changent pas `NBANKS` ni la carte de stockage. Garantir toutes les configurations sans limite de compressibilité demanderait un autre format ou une autre stratégie de stockage.
 - **[P]** Sélection des banques depuis Loopy par CC/PC : mécanisme et canal/numéro configurables à définir. Aucun CC réservé actuellement pour cela.
 - **[P]** Génération de projets Loopy depuis un export : structure partiellement observée, import et identification de port à valider sur une copie avant généralisation.
+
+
+## Retrait de distribution publique — 2026-12-06 [U/T]
+
+L’utilisateur ne veut pas distribuer les versions expérimentales pour le moment et avait mal compris la portée publique de `--publish`. Versionnement Git, compilation et installation restent locaux par défaut. Releases GitHub conservées en brouillons, workflow de publication désactivé et copies de firmware dans les artefacts CI retirées. Une nouvelle distribution publique exige un accord explicite sur cette visibilité. Le dépôt et ses tags restent publics ; aucun passage en privé effectué. Référence opérationnelle : AGENTS.md et PROJECT_STATE.md.
+
+
+## Pression indépendante de l’attaque — prototype approuvé 2026-12-06 [U/C]
+
+Après confirmation utilisateur du recalage historique (frappe forte, allègement sans Note Off puis réappui), ajouter une mesure stable par touche et conserver l’ancienne mesure comme option. Ne pas modifier le calcul de vélocité ni apprendre un zéro pendant la frappe. Références de pression propres au projet, plage logarithmique, seuil/gain/courbe/lissage ; bornes initiales non considérées comme calibration de l’appareil. Prototype local à éprouver sur quelques touches avant généralisation. Pas de publication ni de flash dans cette demande. API brute minimale dans base, algorithme et réglages dans l’application ; FMC8/JSON8 et natif v11 avec migration des formats précédents.

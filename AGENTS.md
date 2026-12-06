@@ -35,6 +35,13 @@ Tests use shell orchestration, native C executables, Python scripts, Node/WASM c
 
 History uses descriptive subjects, sometimes prefixed with `base:` or `docs:`; Conventional Commits are not mandatory. Keep commits focused. PRs should explain resulting behavior, validation, skipped checks, and hardware limitations; link relevant issues and include screenshots for display changes.
 
+## Publication policy — user instruction 2026-12-06
+
+- These experimental firmware versions are for the user's own FM-1. No public release/distribution is currently authorized.
+- Default to local versioning, annotated local tags, local builds and the existing explicit hardware flash gate. Versioning does not require public GitHub publication.
+- Do not publish a release or re-enable the GitHub release workflow without a new explicit request that acknowledges public distribution. Explain the visibility before proceeding; do not infer informed consent from an ambiguous `--publish` alone in this project.
+- GitHub releases v0.1.1/v0.1.2/v0.2.0 are drafts; the release workflow is disabled and its downloadable packages artifacts removed. Keep the Git history/tags and installed firmware. The repository/code remain public; draft releases do not make a public repository private.
+
 ## Hardware Safety
 
 - Never overwrite or modify the bootloader.

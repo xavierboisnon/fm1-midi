@@ -25,6 +25,10 @@ Extensions proposées : plus de huit modes, garantie de capacité pour toutes le
 
 Implémentation en source et tests : [EDITOR.md](EDITOR.md#touches-expressives). Vérifier sur le FM-1 les frappes douces/rapides, pression des 20 touches analogiques, vélocité des sept autres, effet sans note dans chaque mode/page, bascule, note tenue pendant changement de mode, lissage et retour. Dans Loopy, associer séparément l’activation et le paramètre continu. MPE automatique et plusieurs destinations simultanées pour une même pression restent proposés, non implémentés. Pas d’autorisation de flash dans cette demande.
 
+## Prototype de pression stable : prochaine validation [P/H]
+
+Implémentation locale : [EDITOR.md](EDITOR.md#pression-à-référence-stable--prototype-local). Après approbation explicite d’un paquet, vérifier et ajuster quelques touches par leur ADC léger/ferme. Comparer frappe douce/rapide pour un même maintien final, allègement/réappui, dérive sur plusieurs secondes, bruit et pics d’attaque. Tester sensibilité physique K4, retour historique, ADC des 20 touches, absence de pression des sept autres, profils et reboot. Les bornes 896/530 ne sont pas des mesures de l’exemplaire utilisateur. Ne pas publier ni installer sans nouvel accord. Une éventuelle procédure de capture automatique de calibration reste une extension non implémentée.
+
 ## 3. Fiabiliser avant usage matériel
 
 - Tester pression des files, saturation, coupure/reconnexion USB/BLE et reprise des Note Off ; le compteur USB actuel ne détecte pas immédiatement un débranchement.

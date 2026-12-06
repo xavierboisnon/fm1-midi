@@ -14,7 +14,8 @@ type Modes = {enabled:number;startup:number;hold:number;names:string[];selectors
 type InstrumentEntry = {key:number;value:number;name:string};
 type Instruments = {enabled:number;channel:number;cc:number;entries:InstrumentEntry[]};
 type Expression = {policy:number;action:number;channel:number;number:number;on:number;off:number;toggle:number;velocity:number;velMin:number;velMax:number;velCurve:number;pressure:number;pressureChannel:number;pressureNumber:number;minimum:number;maximum:number;curve:number;release:number;releaseValue:number;reserved:number;smoothing:number;returnTime:number};
-type Config = {expression:Expression[][];instruments:Instruments;modes:Modes;format:string;version:number;name:string;bank:number;encoders:Encoder[];switches:Binding[];macros:{name:string;steps:Step[]}[]};
+type Pressure = {mode:number;threshold:number;sensitivity:number;curve:number;smoothing:number;keys:{light:number;firm:number}[]};
+type Config = {pressure:Pressure;expression:Expression[][];instruments:Instruments;modes:Modes;format:string;version:number;name:string;bank:number;encoders:Encoder[];switches:Binding[];macros:{name:string;steps:Step[]}[]};
 const CHANNELS=Array.from({length:17},(_,i)=>i ? String(i) : "Général");
 const clone = <T,>(v:T):T => JSON.parse(JSON.stringify(v));
 const HELP = {
@@ -95,6 +96,7 @@ function InstrumentPreview({value,selected,choose}: {value:Instruments;selected:
 function App() {
     const [instrument,setInstrument]=useState(-1);
     const [expressionKey,setExpressionKey]=useState(0);
+    const [pressureKey,setPressureKey]=useState(0);
     const [mode,setMode]=useState(0), [modeInput,setModeInput]=useState(0), [selector,setSelector]=useState(0);
     const [config,setConfig]=useState<Config>(defaults());
     const [dirty,setDirty]=useState(false), [tab,setTab]=useState("Encodeurs"), [selected,setSelected]=useState(0), [macro,setMacro]=useState(0);
@@ -164,7 +166,7 @@ function App() {
             <div className="actions"><button id="read" disabled={busy||!client} onClick={read}>Lire depuis le FM-1</button><button id="send" className="primary" disabled={busy||!client} onClick={send}>Envoyer la configuration</button><button disabled={busy} onClick={exportFile}>Exporter JSON</button><label className="file">Importer JSON<input aria-label="Importer JSON" type="file" accept=".json,application/json" disabled={busy} onChange={ev=>{const f=ev.target.files?.[0];ev.target.value="";if(!f)return;if(f.size>JSON_MAX_BYTES){setStatus("Fichier trop volumineux (256 Kio).");return;}task(async()=>{setPending(parse(await f.text()));setStatus("Fichier vérifié : confirmez le remplacement du brouillon.");});}}/></label></div>
             {pending&&<aside><p>Remplacer le brouillon par « {pending.name||"Sans nom"} » ? Les changements non exportés seront perdus. L'appareil sera modifié uniquement après Envoyer.</p><button disabled={busy} onClick={()=>{setConfig(pending);setPending(null);setDirty(true);setStatus("Brouillon remplacé. Envoyez-le pour l'activer.");}}>Remplacer le brouillon</button><button onClick={()=>setPending(null)}>Annuler</button></aside>}
         </section>
-        <nav aria-label="Réglages">{["Instruments","Modes","Expression","Encodeurs","Boutons et touches","Macros","Profils","Aide"].map(t=><button key={t} aria-pressed={tab===t} onClick={()=>setTab(t)}>{t}</button>)}</nav>
+        <nav aria-label="Réglages">{["Instruments","Modes","Expression","Pression","Encodeurs","Boutons et touches","Macros","Profils","Aide"].map(t=><button key={t} aria-pressed={tab===t} onClick={()=>setTab(t)}>{t}</button>)}</nav>
         {tab==="Aide"&&<section aria-label="Aide de l’éditeur"><Guide/></section>}
         <fieldset disabled={busy} className="workspace" hidden={tab==="Aide"}>
         {tab==="Instruments"&&<><h2>Sélection d’instrument</h2><p>Maintenez la touche la plus à gauche avec le petit doigt, puis choisissez l’instrument avec une autre touche. Un seul CC est envoyé à l’appui, avec une valeur par instrument. Les contrôles gardent leurs affectations.</p>
@@ -178,6 +180,20 @@ function App() {
             <NameField label={`Nom T${i+2}`} max={5} value={entry.name} onChange={v=>update(c=>{c.instruments.entries[i].name=v;})}/><small>Valeur CC : {entry.value}</small>
         </div>)}</div></div></div>
         {config.instruments.enabled&&<p>La sélection est prioritaire sur les autres actions du clavier pendant le maintien. {config.modes.selectors[0].mode||config.switches.some((s,i)=>i%41===0&&s.type!==0)||config.modes.bindings.some(row=>![0,1].includes(row[8].kind))?"Attention : l’affectation existante de la touche 1 sera remplacée par le maintien de sélection.":""} Les sélecteurs et actions des autres touches sont temporairement remplacés pendant le choix.</p>}
+        </>}
+        {tab==="Pression"&&<><h2>Mesure de pression du clavier</h2>
+        <p>La référence stable donne une valeur liée à la pression maintenue, indépendamment de la vélocité de la frappe. Elle concerne l’aftertouch classique et les affectations Expression, sur les 20 touches analogiques du FM-1.</p>
+        <div className="row"><Select label="Mesure de pression" value={config.pressure.mode} options={["Référence stable par touche","Pression supplémentaire après l’appui — ancien calcul"]} onChange={v=>update(c=>{c.pressure.mode=v;})}/></div>
+        {config.pressure.mode===0&&<><div className="row">
+        <NumberField label="Seuil de pression (0–126)" value={config.pressure.threshold} max={126} help="Zone ignorée en bas de plage pour limiter les variations involontaires." onChange={v=>update(c=>{c.pressure.threshold=v;})}/>
+        <NumberField label="Sensibilité de pression (%)" value={config.pressure.sensitivity} max={200} help="10–200 %, 100 % par défaut. Une valeur élevée atteint plus vite la pression maximale." onChange={v=>update(c=>{c.pressure.sensitivity=v;})}/>
+        <Select label="Courbe du capteur" value={config.pressure.curve} options={["Linéaire","Douce","Dure"]} onChange={v=>update(c=>{c.pressure.curve=v;})}/>
+        <NumberField label="Lissage du capteur (ms)" value={config.pressure.smoothing} max={1000} help="30 ms par défaut ; atténue les pics d’attaque. 0 ms donne la mesure immédiate. Une valeur plus grande retarde la réponse." onChange={v=>update(c=>{c.pressure.smoothing=v;})}/></div>
+        <article><h3>Références par touche — prototype</h3><p>Les bornes proposées (appui léger 896, appui ferme 530) sont des points de départ, pas une calibration de ton appareil. Aucun apprentissage pendant la frappe. Pour essayer quelques touches : ouvre la page Touch sur le FM-1 et relève la valeur ADC à appui léger puis ferme, une seule touche à la fois, après stabilisation. La valeur diminue quand tu presses davantage. Les deux champs à 0 reprennent les bornes proposées.</p>
+        <div className="row"><Select label="Touche à régler" value={pressureKey} options={Array.from({length:20},(_,i)=>`Touche ${i+1}`)} onChange={setPressureKey}/>
+        <NumberField label="Référence appui léger (ADC)" value={config.pressure.keys[pressureKey].light} max={1023} onChange={v=>update(c=>{c.pressure.keys[pressureKey].light=v;})}/>
+        <NumberField label="Référence appui ferme (ADC)" value={config.pressure.keys[pressureKey].firm} max={1023} onChange={v=>update(c=>{c.pressure.keys[pressureKey].firm=v;})}/></div><p>Une référence personnalisée exige : ferme supérieure à 185, léger au moins 8 points au-dessus de ferme. L’essai réel permettra d’ajuster ces bornes. Le lissage de la mesure s’ajoute à celui de la destination Expression.</p></article></>}
+        {config.pressure.mode===1&&<p>Le calcul historique prend la pression au début de l’appui comme référence et mesure ce qui est ajouté ensuite. Une frappe déjà forte peut donc produire peu d’aftertouch. Les réglages de sensibilité historiques restent sur la page Touch du FM-1 ; les réglages stables ci-dessus ne s’appliquent pas à ce calcul.</p>}
         </>}
         {tab==="Expression"&&<><h2>Touches expressives</h2>
         <p>Un appui peut activer un effet, puis la pression en doser l’intensité, sans jouer de note. Ces affectations fonctionnent sur toutes les pages du FM-1, y compris le séquenceur. Activez les modes pour les utiliser ; les sélecteurs de mode et la sélection d’instrument restent prioritaires.</p>

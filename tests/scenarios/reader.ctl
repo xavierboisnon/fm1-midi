@@ -126,7 +126,7 @@ wait 300
 said Setup page: Tempo 120, Clock internal and sent out, Seq ch 10, Glow Low
 turn SELECT 1
 wait 300
-said Touch page: Velocity from the keys, Curve 0, Aftertouch per note, AT sens 0
+said Touch page: Velocity from the keys, Curve 0, Aftertouch per note, AT sens 100%
 spin K1 -1
 wait 300
 said Velocity fixed
@@ -144,7 +144,7 @@ wait 300
 said Aftertouch per note
 spin K4 -1
 wait 300
-said AT sens -1
+said AT sens 99%
 key 2 down 90 60
 wait 800
 unsaid G3
@@ -153,7 +153,7 @@ unsaid Pressure
 key 2 up
 wait 100
 where
-said Touch page: Velocity from the keys, Curve +2, Aftertouch per note, AT sens -1. Last velocity
+said Touch page: Velocity from the keys, Curve +2, Aftertouch per note, AT sens 99%. Last velocity
 spin K1 -1
 spin K2 -2
 spin K3 -1

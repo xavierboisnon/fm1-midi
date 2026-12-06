@@ -22,7 +22,7 @@ static uint16_t config_get16(const uint8_t **p) { uint16_t v = (*p)[0] | (uint16
 static void configuration_pack(const project_t *project, uint8_t *dst)
 {
     uint8_t *p = dst;
-    memcpy(p, "FMC7", 4); p += 4;
+    memcpy(p, "FMC8", 4); p += 4;
     *p++ = project->bank;
     for (int b = 0; b < 4; b++) for (int k = 0; k < 4; k++) {
         *p++ = project->cc[b][k]; *p++ = project->controls[b][k].channel; *p++ = project->control_modes[b][k];
@@ -71,6 +71,9 @@ static void configuration_pack(const project_t *project, uint8_t *dst)
         for (int j=0;j<20;j++) *p++=fields[j];
         config_put16(&p,e->smoothing_ms); config_put16(&p,e->return_ms);
     }
+    const pressure_config_t *pc=&project->pressure;
+    *p++=pc->mode; *p++=pc->threshold; *p++=pc->sensitivity; *p++=pc->curve; config_put16(&p,pc->smoothing_ms);
+    for (int k=0;k<SWITCH_KEYS;k++) { config_put16(&p,pc->keys[k].light); config_put16(&p,pc->keys[k].firm); }
 }
 
 int configuration_encode(uint8_t *dst, uint32_t len)
@@ -82,7 +85,8 @@ int configuration_encode(uint8_t *dst, uint32_t len)
 
 static int configuration_unpack(const uint8_t *src, uint32_t len, project_t *next)
 {
-    if (!src || !((len == CONFIG_WIRE_SIZE && !memcmp(src, "FMC7", 4)) ||
+    if (!src || !((len == CONFIG_WIRE_SIZE && !memcmp(src, "FMC8", 4)) ||
+                         (len == CONFIG_V7_SIZE && !memcmp(src, "FMC7", 4)) ||
                          (len == CONFIG_V6_SIZE && !memcmp(src, "FMC6", 4)) ||
                          (len == CONFIG_V5_SIZE && !memcmp(src, "FMC5", 4)) ||
                          (len == CONFIG_V4_SIZE && !memcmp(src, "FMC4", 4)) ||
@@ -145,11 +149,17 @@ static int configuration_unpack(const uint8_t *src, uint32_t len, project_t *nex
     }
     if (len == CONFIG_V5_SIZE && instruments_migrate_v5(&next->instruments,p)) return -1;
     memset(next->expression,0,sizeof next->expression);
-    if (len == CONFIG_WIRE_SIZE) for (int m=0;m<8;m++) for (int k=0;k<SWITCH_KEYS;k++) {
+    if (len >= CONFIG_V7_SIZE) for (int m=0;m<8;m++) for (int k=0;k<SWITCH_KEYS;k++) {
         expression_binding_t *e=&next->expression[m][k];
         uint8_t *fields=(uint8_t *)e;
         for (int j=0;j<20;j++) fields[j]=*p++;
         e->smoothing_ms=config_get16(&p); e->return_ms=config_get16(&p);
+    }
+    pressure_defaults(&next->pressure);
+    if (len == CONFIG_WIRE_SIZE) {
+        pressure_config_t *pc=&next->pressure;
+        pc->mode=*p++; pc->threshold=*p++; pc->sensitivity=*p++; pc->curve=*p++; pc->smoothing_ms=config_get16(&p);
+        for (int k=0;k<SWITCH_KEYS;k++) { pc->keys[k].light=config_get16(&p); pc->keys[k].firm=config_get16(&p); }
     }
     return project_valid(next) ? 0 : -1;
 }
@@ -213,7 +223,7 @@ int app_file_read(uint32_t i, uint32_t off, uint8_t *dst, uint32_t n)
 }
 int app_file_begin(uint32_t i, uint32_t size)
 {
-    if (i > 4 || (size != CONFIG_WIRE_SIZE && size != CONFIG_V6_SIZE && size != CONFIG_V2_SIZE && size != CONFIG_V3_SIZE && size != CONFIG_V4_SIZE && size != CONFIG_V5_SIZE) || configuration_busy()) return -1;
+    if (i > 4 || (size != CONFIG_WIRE_SIZE && size != CONFIG_V7_SIZE && size != CONFIG_V6_SIZE && size != CONFIG_V2_SIZE && size != CONFIG_V3_SIZE && size != CONFIG_V4_SIZE && size != CONFIG_V5_SIZE) || configuration_busy()) return -1;
     config_file = (int)i; config_received = 0;
     return 0;
 }
@@ -225,7 +235,7 @@ int app_file_write(uint32_t i, uint32_t off, const uint8_t *src, uint32_t n)
 }
 int app_file_commit(uint32_t i, uint32_t size, uint32_t crc)
 {
-    if (config_file != (int)i || config_received != size || (size != CONFIG_WIRE_SIZE && size != CONFIG_V6_SIZE && size != CONFIG_V2_SIZE && size != CONFIG_V3_SIZE && size != CONFIG_V4_SIZE && size != CONFIG_V5_SIZE) ||
+    if (config_file != (int)i || config_received != size || (size != CONFIG_WIRE_SIZE && size != CONFIG_V7_SIZE && size != CONFIG_V6_SIZE && size != CONFIG_V2_SIZE && size != CONFIG_V3_SIZE && size != CONFIG_V4_SIZE && size != CONFIG_V5_SIZE) ||
         configuration_busy() || config_crc(config_transfer, size) != crc || configuration_unpack(config_transfer, size, &config_candidate)) return -1;
     config_file = -1;
     return !i ? configuration_apply(&config_candidate) : project_store_save(OBJ_PROFILE0 + i - 1, &config_candidate);

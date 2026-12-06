@@ -27,9 +27,10 @@ run() {
 }
 run version "$PY" tests/host/version_test.py
 run companion-ble sh -c "$CC -std=gnu99 -Wall -Wextra -Wno-unused-function tests/host/companion_ble_test.c -o $OUT/companion_ble_test && $OUT/companion_ble_test"
-run controls sh -c "$CC -std=gnu99 -Wall -Wextra -Werror -DPLAT_HOST -Iapp -Iapp/dsp -Ibase/include \
+run pressure sh -c "$CC -std=gnu99 -Wall -Wextra -Werror -Wno-unused-function -DPLAT_HOST -Iapp -Iapp/dsp -Ibase/include -Ibase/lib tests/host/pressure_test.c -o $OUT/pressure_test && $OUT/pressure_test"
+run controls sh -c "$CC -std=gnu99 -Wall -Wextra -Werror -DPLAT_HOST -Iapp -Iapp/dsp -Ibase/include -Ibase/lib \
     tests/host/controls_test.c -o $OUT/controls_test && $OUT/controls_test"
-run controls-smk37 sh -c "$CC -std=gnu99 -Wall -Wextra -Werror -DPLAT_HOST -DPLAT_SMK37=1 -Iapp -Iapp/dsp -Ibase/include \
+run controls-smk37 sh -c "$CC -std=gnu99 -Wall -Wextra -Werror -DPLAT_HOST -DPLAT_SMK37=1 -Iapp -Iapp/dsp -Ibase/include -Ibase/lib \
     tests/host/controls_test.c -o $OUT/controls_smk37_test && $OUT/controls_smk37_test"
 run profile-storage sh -c "$CC -O2 -std=gnu99 -w -Iapp -Iapp/dsp -Ibase/include tests/host/profile_storage_test.c -o $OUT/profile_storage_test && $OUT/profile_storage_test"
 run profile-storage-smk37 sh -c "$CC -O2 -std=gnu99 -w -DPLAT_SMK37=1 -Iapp -Iapp/dsp -Ibase/include tests/host/profile_storage_test.c -o $OUT/profile_storage_smk37_test && $OUT/profile_storage_smk37_test"

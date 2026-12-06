@@ -33,7 +33,7 @@ export class Client {
     async connect() {
         await Promise.all([this.input.open(), this.output.open()]);
         const info = await this.companion.hello();
-        if (info.extras?.editor !== "fm1-midi/7" || info.extras?.schema !== "configuration/7") {
+        if (info.extras?.editor !== "fm1-midi/8" || info.extras?.schema !== "configuration/8") {
             this.close(); throw new Error("Firmware incompatible : le schéma FM1 MIDI v6 est requis.");
         }
         return info.name as string;
