@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 import assert from "node:assert/strict";
 import {test} from "node:test";
-import {defaults,validate,encode,decode,parse,WIRE_SIZE} from "../src/model.js";
+import {defaults,validate,encode,decode,parse,WIRE_SIZE,V4_SIZE,V5_SIZE} from "../src/model.js";
 test("FMC2 roundtrip covers all banks, switch types, options, macros and little endian",()=>{
     const c=defaults();c.bank=3;c.name="Loopy";
     Object.assign(c.encoders[15],{cc:119,channel:16,mode:2,name:"Track 16",ramp:2000,acceleration:2,ignoreFeedback:1});
@@ -12,7 +12,7 @@ test("FMC2 roundtrip covers all banks, switch types, options, macros and little 
     assert.equal(bytes[4+193+2624+15*4],208);assert.equal(bytes[4+193+2624+15*4+1],7);
 });
 test("strict validation protects bounds and reserved controls",()=>{
-    for (const mutate of [c=>c.bank=4,c=>c.foo=1,c=>c.version=5,c=>c.name="é",c=>c.encoders[15].ramp=2001,c=>c.encoders[0].cc=120,c=>c.switches[33].type=7,c=>c.switches[38+41].type=4,c=>c.switches[0].toggle=1,c=>Object.assign(c.switches[0],{type:2,on:0}),c=>c.macros[0].steps=Array(9).fill({delay:0,type:0,channel:0,number:0,value:0}),c=>c.macros[0].steps=Array(4).fill({delay:10000,type:0,channel:0,number:0,value:0})]) {
+    for (const mutate of [c=>c.bank=4,c=>c.foo=1,c=>c.version=7,c=>c.name="é",c=>c.encoders[15].ramp=2001,c=>c.encoders[0].cc=120,c=>c.switches[33].type=7,c=>c.switches[38+41].type=4,c=>c.switches[0].toggle=1,c=>Object.assign(c.switches[0],{type:2,on:0}),c=>c.macros[0].steps=Array(9).fill({delay:0,type:0,channel:0,number:0,value:0}),c=>c.macros[0].steps=Array(4).fill({delay:10000,type:0,channel:0,number:0,value:0})]) {
         const c=defaults();mutate(c);assert.throws(()=>validate(c));
     }
     assert.throws(()=>decode(new Uint8Array(WIRE_SIZE-1)));const bytes=encode(defaults());bytes[0]=0;assert.throws(()=>decode(bytes));
@@ -20,7 +20,7 @@ test("strict validation protects bounds and reserved controls",()=>{
 });
 test("v1 encoder files migrate with legacy switches and safe options",()=>{
     const p={format:"fm1-midi-encoders",version:1,name:"Old",bank:1,assignments:defaults().encoders.map((e,i)=>({bank:i>>2,knob:i%4,cc:e.cc,channel:e.channel,mode:e.mode,name:e.name}))};
-    const c=parse(JSON.stringify(p));assert.equal(c.version,4);assert.equal(c.bank,1);assert(c.switches.every(s=>s.type===0));assert.equal(c.encoders[0].ramp,0);
+    const c=parse(JSON.stringify(p));assert.equal(c.version,6);assert.equal(c.bank,1);assert(c.switches.every(s=>s.type===0));assert.equal(c.encoders[0].ramp,0);
     p.name="Name longer than sixteen";assert.throws(()=>parse(JSON.stringify(p))); // never silently truncate
 });
 test("eight overlays and selectors roundtrip; v2 JSON and FMC2 migrate",()=>{
@@ -29,8 +29,8 @@ test("eight overlays and selectors roundtrip; v2 JSON and FMC2 migrate",()=>{
     c.modes.bindings[7][0]={name:"",ramp:0,acceleration:0,ignoreFeedback:0,kind:4,channel:16,number:119,on:0,off:0,toggle:0,led:0};
     c.modes.bindings[7][48]={name:"",ramp:0,acceleration:0,ignoreFeedback:0,kind:5,channel:2,number:60,on:100,off:0,toggle:1,led:3};
     assert.deepEqual(decode(encode(c)),c);
-    const old=defaults();delete old.modes;old.version=2;
-    const migrated=parse(JSON.stringify(old));assert.equal(migrated.version,4);assert.equal(migrated.modes.enabled,0);
+    const old=defaults();delete old.modes;delete old.instruments;old.version=2;
+    const migrated=parse(JSON.stringify(old));assert.equal(migrated.version,6);assert.equal(migrated.modes.enabled,0);
     const bytes=encode(defaults()).slice(0,3134);bytes[3]=50;
     assert.deepEqual(decode(bytes),defaults());
 });
@@ -48,13 +48,45 @@ test("mode names and encoder options match classic controls and preserve v3 impo
     for(const mutate of [b=>b.name="é",b=>b.ramp=2001,b=>b.acceleration=3,b=>b.ignoreFeedback=2]) {
         const v=structuredClone(c);mutate(v.modes.bindings[7][6]);assert.throws(()=>validate(v));
     }
-    const old=structuredClone(c);old.version=3;
+    const old=structuredClone(c);old.version=3;delete old.instruments;
     for(const row of old.modes.bindings)for(const b of row)for(const k of ["name","ramp","acceleration","ignoreFeedback"])delete b[k];
     // Kind 10 was introduced in v4; old fixtures use CC.
     old.modes.bindings[7][48].kind=2;
     const migrated=parse(JSON.stringify(old));
-    assert.equal(migrated.version,4);assert.equal(migrated.modes.bindings[7][6].acceleration,1);
+    assert.equal(migrated.version,6);assert.equal(migrated.modes.bindings[7][6].acceleration,1);
     assert.equal(migrated.modes.bindings[7][6].name,"");
     const bytes=encode(defaults()).slice(0,6036);bytes[3]=51;
     assert.equal(decode(bytes).modes.bindings[7][6].acceleration,1);
+});
+
+test("instrument chooser roundtrips and old v4 snapshots disable it",()=>{
+    const c=defaults();Object.assign(c.instruments,{enabled:1,channel:16,cc:102});
+    c.instruments.entries[0]={key:1,value:0,name:"Piano"};
+    c.instruments.entries[25]={key:26,value:127,name:"WWWWW"};
+    assert.deepEqual(decode(encode(c)),c);assert.deepEqual(parse(JSON.stringify(c,null,2)),c);
+    const old=structuredClone(c);old.version=4;delete old.instruments;
+    assert.equal(validate(old).instruments.enabled,0);
+    const bytes=encode(c).slice(0,V4_SIZE);bytes[3]=52;
+    assert.deepEqual(decode(bytes),validate(old));
+    for(const mutate of [s=>s.enabled=2,s=>s.channel=17,s=>s.cc=120,s=>s.entries.pop(),s=>s.entries[0].key=27,s=>s.entries[0].value=128,s=>s.entries[0].name="é",s=>s.entries[0].name="123456",s=>s.entries[1].key=1]) {
+        const bad=structuredClone(c);mutate(bad.instruments);assert.throws(()=>validate(bad));
+    }
+    const bad=encode(c);bad[V4_SIZE+3]=27;assert.throws(()=>decode(bad));
+});
+
+test("all physical keys have incremental values and legacy v5 entries migrate by position",()=>{
+    const c=defaults();assert.equal(c.instruments.entries.length,26);
+    c.instruments.entries.forEach((e,i)=>assert.deepEqual(e,{key:i+1,value:i+1,name:""}));
+    const old={...c,version:5,instruments:{enabled:1,channel:16,cc:102,entries:Array.from({length:8},()=>({key:0,value:0,name:""}))}};
+    old.instruments.entries[3]={key:26,value:127,name:"Percussion"};
+    old.instruments.entries[0]={key:2,value:0,name:"Piano"};
+    const next=validate(old);
+    assert.deepEqual(next.instruments.entries[25],{key:26,value:127,name:"Percu"});
+    assert.deepEqual(next.instruments.entries[1],{key:2,value:0,name:"Piano"});
+    assert.deepEqual(next.instruments.entries[0],{key:1,value:1,name:""});
+    const bytes=new Uint8Array(V5_SIZE);bytes.set(encode(c).slice(0,V4_SIZE));bytes[3]=53;
+    let o=V4_SIZE;bytes.set([1,16,102],o);o+=3;
+    for(const entry of old.instruments.entries){bytes[o++]=entry.key;bytes[o++]=entry.value;for(let i=0;i<13;i++)bytes[o++]=entry.name.charCodeAt(i)||0;}
+    assert.deepEqual(decode(bytes),next);
+    old.instruments.entries[1]={key:26,value:2,name:"Dup"};assert.throws(()=>validate(old));
 });

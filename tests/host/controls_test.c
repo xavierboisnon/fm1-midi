@@ -55,6 +55,7 @@ uint32_t plat_midi_out_link(void) { return test_link; }
 void ui_say(const char *a, const char *b) { (void)a; (void)b; }
 int configuration_busy(void) { return !!(test_buttons | test_keys); }
 void ui_configuration_loaded(void) { }
+#include "instruments.c"
 #include "project.c"
 #include "controls.c"
 #include "modes.c"
@@ -62,6 +63,7 @@ void ui_configuration_loaded(void) { }
 #include "configuration.c"
 
 #include "modes_checks.h"
+#include "instruments_checks.h"
 
 static void advanced_tests(void)
 {
@@ -281,6 +283,7 @@ int main(void)
     assert(project_load() == 0 && proj.bank == 2 && proj.cc[3][3] == 35);
     advanced_tests();
     modes_tests();
+    instruments_tests();
     puts("controls: configuration, channels, feedback, persistence, migration and atomic import passed");
     return 0;
 }

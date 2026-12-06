@@ -181,7 +181,7 @@ try {
   await click("Boutons et touches");await field("Action",2);await field("Nom de l'action","Loop");await field("Canal de l'action",2);await field("Numéro MIDI",60);await field("Valeur / vélocité appui",100);
   await click("Macros");await field("Nom de la macro","Record");await click("Ajouter une étape");await field("Délai 1 (ms)",10);await field("Numéro 1",21);await field("Valeur 1",127);
   await click("Envoyer la configuration");
-  await ready("document.getElementById('status').textContent.includes('envoyée, sauvegardée et relue')");
+  await ready("document.getElementById('status').textContent.includes('envoyée, sauvegardée et relue') && !document.getElementById('send').disabled");
   await click("Profils");await click("Sauvegarder le brouillon 1");
   await ready("document.getElementById('status').textContent.includes('Profil 1 sauvegardé')");
   // Capture real emitted messages on the virtual MIDI cable; keys use the actual UI input path.
@@ -201,7 +201,7 @@ try {
   assert(await ev("Array.from(document.querySelectorAll('details[open]')).some(e=>e.textContent.includes('Conserver'))"));
   await ev("document.querySelector('[aria-label=\"Aide : Affectation du mode\"]').click()");
   await field("Touche de sélection",26);await field("Mode sélectionné",2);await field("Geste du sélecteur",2);
-  await click("Envoyer la configuration");await ready("document.getElementById('status').textContent.includes('envoyée, sauvegardée et relue')");
+  await click("Envoyer la configuration");await ready("document.getElementById('status').textContent.includes('envoyée, sauvegardée et relue') && !document.getElementById('send').disabled");
   await ev("observed=[]");await evaluate("send({type:'app',key:26,vel:100,press:0})");await delay(400);
   await evaluate("knobs.KNOB1.hit.focus()");await detent("ArrowUp",38);
   await ready("observed.some(m=>m[0]===177&&m[1]===32&&m[2]===65)");
@@ -214,6 +214,68 @@ try {
   const mobileModes=await editorCDP("Page.captureScreenshot",{format:"png",captureBeyondViewport:true});
   await writeFile("app/build/tests/editor-modes-mobile.png",Buffer.from(mobileModes.data,"base64"));
   await editorCDP("Emulation.setDeviceMetricsOverride",{width:1100,height:1100,deviceScaleFactor:1,mobile:false});
+  // Instrument names/positions/values travel React -> SysEx -> WASM and back.
+  await click("Instruments");await field("Sélection d’instrument",1);await field("Canal de sélection",16);await field("CC commun de sélection",102);
+  assert.equal(await ev("document.querySelectorAll('.instrument-name input').length"),26);
+  assert.equal(await ev("document.querySelector('[aria-label=\"Instrument à éditer\"]')"),null);
+  const names=["Piano","Basse","Nappe","Orgue","Corde","Bell","Cuivr","Percu"];
+  for(let i=0;i<26;i++)await field(`Nom T${i+2}`,i===25?"WWWWW":names[i%8]);
+  assert(await ev("document.querySelector('.instrument-preview').textContent.includes('Piano')"));
+  assert.equal(await ev("document.querySelectorAll('.instrument-preview [role=button]').length"),23);
+  assert.equal(await ev("document.querySelector('.instrument-preview [aria-label=\"Éditer le nom T27\"]')"),null);
+  await ev("document.querySelector('[aria-label=\"Nom T27\"]').focus()");
+  await ready("document.querySelector('.instrument-preview').textContent.includes('WWWWW')");
+  // Preview edits a fixed name field, without moving/reassigning any entry.
+  await ev("document.querySelector('[aria-label=\"Éditer le nom T2\"]').dispatchEvent(new MouseEvent('click',{bubbles:true}))");
+  assert.equal(await ev("document.activeElement.getAttribute('aria-label')"),"Nom T2");
+  await click("Envoyer la configuration");await ready("document.getElementById('status').textContent.includes('envoyée, sauvegardée et relue') && !document.getElementById('send').disabled");
+  assert.equal(await ev("document.querySelector('[aria-label=\"Nom T2\"]').value"),"Piano");
+  assert.equal(await ev("document.querySelector('[aria-label=\"Nom T27\"]').value"),"WWWWW");
+  const instrumentsShot=await editorCDP("Page.captureScreenshot",{format:"png",captureBeyondViewport:true});
+  await writeFile("app/build/tests/editor-instruments.png",Buffer.from(instrumentsShot.data,"base64"));
+  await editorCDP("Emulation.setDeviceMetricsOverride",{width:390,height:844,deviceScaleFactor:1,mobile:true});
+  assert(await ev("document.documentElement.scrollWidth<=window.innerWidth"));
+  const instrumentsMobile=await editorCDP("Page.captureScreenshot",{format:"png",captureBeyondViewport:true});
+  await writeFile("app/build/tests/editor-instruments-mobile.png",Buffer.from(instrumentsMobile.data,"base64"));
+  await editorCDP("Emulation.setDeviceMetricsOverride",{width:1100,height:1100,deviceScaleFactor:1,mobile:false});
+  await ev("observed=[]");await evaluate("send({type:'app',key:0,vel:100,press:0})");await delay(100);
+  const lcdShot=await cdp("Page.captureScreenshot",{format:"png",captureBeyondViewport:true});
+  await writeFile("app/build/tests/emulator-instruments.png",Buffer.from(lcdShot.data,"base64"));
+  await evaluate("send({type:'app',key:1,vel:100,press:0})");
+  await ready("observed.some(m=>m[0]===191&&m[1]===102&&m[2]===1)");
+  await evaluate("send({type:'app',key:0,vel:0,press:0})");await delay(100);
+  await evaluate("send({type:'app',key:1,vel:0,press:0})");await delay(100);
+  assert.equal(await ev("observed.filter(m=>m[0]===191&&m[1]===102).length"),1);
+  assert.equal(await ev("observed.filter(m=>(m[0]&240)===144).length"),0);
+  // Incoming MIDI over the real virtual cable must reproduce a local selection
+  // without sending a selection packet back to that cable.
+  await evaluate("send({type:'app',key:0,vel:100,press:0})");await delay(100);
+  await evaluate("send({type:'app',key:2,vel:100,press:0})");await delay(100);
+  await evaluate("send({type:'app',key:2,vel:0,press:0})");await delay(100);
+  const bassCanvas=await evaluate("document.getElementById('screen').toDataURL()");
+  await evaluate("send({type:'app',key:1,vel:100,press:0})");await delay(100);
+  await evaluate("send({type:'app',key:1,vel:0,press:0})");await delay(100);
+  assert.notEqual(await evaluate("document.getElementById('screen').toDataURL()"),bassCanvas);
+  await ev("observed=[]");
+  await ev(`cable.postMessage({t:'to',emu:${JSON.stringify(ids[1].slice("fm1-emu-output-".length))},data:Uint8Array.from([191,102,2])})`);
+  await waitFor(`document.getElementById('screen').toDataURL()===${JSON.stringify(bassCanvas)}`);
+  await delay(100);assert.equal(await ev("observed.filter(m=>m[0]===191&&m[1]===102).length"),0);
+  const feedbackShot=await cdp("Page.captureScreenshot",{format:"png",captureBeyondViewport:true});
+  await writeFile("app/build/tests/emulator-instrument-feedback.png",Buffer.from(feedbackShot.data,"base64"));
+  await evaluate("send({type:'app',key:0,vel:0,press:0})");await delay(100);
+  // Actual mouse latch, as used to hold the modifier while clicking another key.
+  await cdp("Page.bringToFront");
+  const mouseKey=async(index,shift=false)=>{
+    const pos=await evaluate(`(()=>{keys[${index}].hit.scrollIntoView({block:'center'});const r=keys[${index}].hit.getBoundingClientRect();return {x:r.left+r.width/2,y:r.bottom-10};})()`);
+    await cdp("Input.dispatchMouseEvent",{type:"mousePressed",...pos,button:"left",buttons:1,clickCount:1,modifiers:shift?8:0});
+    await delay(100); // allow a firmware UI scan while the key is physically down
+    await cdp("Input.dispatchMouseEvent",{type:"mouseReleased",...pos,button:"left",buttons:0,clickCount:1,modifiers:shift?8:0});
+  };
+  await ev("observed=[]");await mouseKey(0,true);await delay(100);
+  assert.equal(await evaluate("keyLatched & 1"),1,"mouse shift-click must latch physical key 1");
+  await mouseKey(26);
+  await ready("observed.some(m=>m[0]===191&&m[1]===102&&m[2]===26)");
+  await mouseKey(0,true);await delay(100);
   // Reading into a modified draft must require a visible confirmation.
   await click("Encodeurs");await field("Nom 1","Unsaved");await click("Lire depuis le FM-1");
   await ready("document.getElementById('status').textContent.includes('Confirmez')");

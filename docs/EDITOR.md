@@ -51,7 +51,35 @@ Les affectations de mode utilisent une valeur absolue initiale de 64, distincte 
 
 Le mode de démarrage est rappelé après reboot ou activation d'une configuration ; le dernier mode joué et les valeurs des modes ne sont pas persistés. Panic retire les maintiens sans changer la sélection permanente.
 
-L'éditeur utilise le schéma **configuration/4** et FMC4 (9 820 octets). JSON v1/v2/v3 et FMC2/FMC3 sont migrés à l'import ; la connexion matérielle exige le firmware v4 correspondant. Les configurations de la première version des modes conservent leurs gestes non accélérés à l'import, avec noms vides et interpolation nulle. L'ancien firmware sauvegardé ne comprend pas ce nouveau format. Les objets flash existants sont conservés : le projet natif est compressé dans leur limite de 3 840 octets. Une configuration très remplie et peu compressible peut dépasser cette limite ; elle est alors refusée avant écriture/activation. Conserver un export JSON. Aucun nouvel emplacement flash ni objet calibration/Bluetooth modifié.
+L'éditeur utilise le schéma **configuration/6** et FMC6 (10 031 octets). JSON v1/v2/v3/v4/v5 et FMC2/FMC3/FMC4/FMC5 sont migrés à l'import ; la connexion matérielle exige le firmware v6 correspondant. Les configurations de la première version des modes conservent leurs gestes non accélérés à l'import, avec noms vides et interpolation nulle. L'ancien firmware sauvegardé ne comprend pas ce nouveau format. Les objets flash existants sont conservés : le projet natif est compressé dans leur limite de 3 840 octets. Une configuration très remplie et peu compressible peut dépasser cette limite ; elle est alors refusée avant écriture/activation. Conserver un export JSON. Aucun nouvel emplacement flash ni objet calibration/Bluetooth modifié.
+
+## Sélection d’instrument
+
+Dans l’onglet **Instruments**, activez la sélection puis indiquez le canal et le CC commun attendus par Loopy. Toutes les **26 touches après T1** sont déjà associées à des valeurs **1 à 26 par défaut**. Saisissez directement leur nom : **cinq caractères ASCII maximum**. Les valeurs sont affichées en lecture seule ; aucune touche n’est à affecter ou à ajouter. Un nom vide reste sélectionnable.
+
+Maintenez **la touche la plus à gauche (T1)** avec le petit doigt : l’aide s’ouvre immédiatement sur le FM-1. Avec la même main, appuyez sur une autre touche. Un seul CC est envoyé à l’appui, sans note ni CC au relâchement. Relâchez T1 pour retrouver l’écran et les actions précédents. Plusieurs choix pendant un maintien sont permis ; les contrôles gardent leurs affectations.
+
+L’écran montre deux rangées d’une octave F–E, avec les noms écrits verticalement, en gras et agrandis dans les touches. Un bandeau contrasté affiche en grands caractères le dernier choix local ou reçu de Loopy (ou le numéro de touche si son nom est vide). La vue dessine T1–T24 ; les trois dernières touches T25–T27 restent utilisables et éditables, mais ne figurent pas dans le dessin. Leur nom apparaît dans le bandeau lorsqu’elles sont sélectionnées. Le choix local est optimiste ; le retour MIDI de Loopy peut le confirmer ou le remplacer.
+
+L’aperçu suit la même table que le firmware. Cliquez une touche ou son nom vertical pour éditer son nom ; cela ne change pas sa touche. Cliquez **Envoyer la configuration** pour appliquer les noms et réglages. Sauvegardes, profils et exports JSON les conservent. À l’import des anciennes configurations à huit entrées, les positions et valeurs sont conservées, les noms abrégés à cinq caractères ; les nouvelles touches prennent leurs valeurs par défaut. Les configurations antérieures à la sélection la laissent désactivée.
+
+**Dans l’émulateur :** Maj + clic sur T1 verrouille son maintien ; relâchez Maj, puis cliquez normalement une touche de choix. Refaire Maj + clic sur T1 la libère. Un clic droit fait également basculer le maintien. Activez d’abord la fonction et envoyez-la au simulateur depuis l’éditeur.
+
+T1 est réservée au maintien lorsque la sélection est activée ; pendant le maintien, les choix priment sur les actions et sélecteurs des autres touches. La fonction concerne le clavier FM-1 ; le chemin d’entrée SMK-37 ne l’active pas. Ergonomie physique, LCD réel et mappings Loopy restent à vérifier sur appareil. Spécification : [SELECTION_INSTRU.md](SELECTION_INSTRU.md).
+
+### Retour de sélection depuis Loopy
+
+Le firmware utilise le même **canal MIDI et CC commun de sélection** dans les deux sens. Aucun réglage supplémentaire n’est nécessaire sur le FM-1.
+
+1. Dans Loopy, à chaque endroit qui sélectionne un instrument, ajouter une action **Send MIDI Message**, ciblant la sortie MIDI du FM-1.
+2. Choisir **Control Change**, le canal et le numéro de CC indiqués dans l’onglet Instruments, puis la valeur affichée pour cet instrument. Exemple avec canal 16 / CC 102 : Piano = 1, Basse = 2.
+3. Changer d’instrument dans Loopy. Hors maintien, le FM-1 affiche brièvement son nom ; pendant le maintien de T1, le bandeau et la touche suivent immédiatement le choix reçu.
+
+Les valeurs doivent identifier les instruments. Le feedback automatique de Loopy peut être utilisé s’il renvoie exactement ces valeurs ; un retour d’état bouton 0/127 ne remplace pas les valeurs 1–26 du mapping par défaut. Référence : [manuel Loopy Pro, actions MIDI et feedback](https://loopypro.com/manual/).
+
+Le retour est consommé sur le FM-1 : pas de nouvelle sélection envoyée, pas de retransmission USB/BLE de ce CC, pas de changement des encodeurs et pas de sauvegarde. Réservez ce couple canal/CC à la sélection. Les valeurs inconnues laissent le choix précédent ; les doublons conservent le choix courant s’il correspond, sinon prennent la première touche correspondante. Canal Général suit le canal général courant. Désactiver la fonction restaure le MIDI thru normal.
+
+La sélection courante n’est pas persistée après redémarrage ou activation de configuration. Pour démarrer synchronisé, renvoyer le choix courant depuis Loopy au chargement du projet ou à la reconnexion. Le FM-1 ne sollicite pas automatiquement cet état. La procédure Loopy et les échanges physiques restent à valider sur iPad ; les messages et l’affichage sont testables dans l’émulateur.
 
 ## Profils, fichiers et activation
 

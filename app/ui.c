@@ -427,6 +427,16 @@ static void midi_in(void)
         uint32_t st = (pkt >> 8) & 0xFFu, n = (pkt >> 16) & 0x7Fu, v = pkt >> 24;
         if (port < 0 || port >= NPORTS)
             continue;
+        int previous_instrument=instruments_selected();
+        if (instruments_feedback((int)(st & 15u), (int)(st & 0xF0u), (int)n, (int)v)) {
+            int selected=instruments_selected();
+            if (selected!=previous_instrument && selected>=0 && !instruments_active()) {
+                char fallback[8];
+                put_u(put_s(fallback,"T"),(uint32_t)selected+2);
+                ui_say("INSTRU",proj.instruments.entries[selected].name[0]?proj.instruments.entries[selected].name:fallback);
+            }
+            continue;
+        }
         advanced_feedback((int)(st & 15u), (int)(st & 0xF0u), (int)n, (int)v);
         send(pkt & ~0xF0u, THRU[port] | TO_NOSYNTH);  /* cable 0 */
         if (!proj.in_mute)
@@ -527,13 +537,14 @@ static void touch_events(void)
         if (ui.view == V_SEQ)
             continue;
         if (e.type == TOUCH_PRESS) {
-            if (switch_is_custom(e.key) || switch_is_owned(e.key))
+            if (instruments_blocked(e.key) || instruments_modifier(e.key) || switch_is_custom(e.key) || switch_is_owned(e.key))
                 continue;
             uint32_t v = proj.touch ? e.vel : proj.vel;
             ui.last_vel = e.vel;
             key_up(e.key);                       /* a retrigger (the key bounced back open) */
             key_down(e.key, v);
         } else {
+            if (instruments_blocked(e.key)) continue;
             key_up(e.key);
         }
     }
@@ -1250,6 +1261,7 @@ static void input(void)
     ui.keys = keys;
     for (i = 0; i < NKEYS; i++)
         if (ch >> i & 1u) {
+            if (instruments_event((int)i, (keys >> i) & 1u)) continue;
             if ((switch_is_custom((int)i) || switch_is_owned((int)i)) && switch_event((int)i, (keys >> i) & 1u))
                 continue;
             if (ui.view != V_SEQ && touch_live && touch_sensed(i))
@@ -2596,14 +2608,33 @@ static void sp_snap(void)
 
 static void speak(void)
 {
+    static uint8_t chooser_said;
+    static int chooser_last=-1;
     uint32_t now = plat_ms(), c;
     int where = ann_where(), i, changed = -1, ev = sp.ev;
     if (!ann_on()) {
+        chooser_said=0;
         sp.started = 0;
         sp_said = 0;
         sp.ev = SE_NONE;
         return;
     }
+    if (instruments_active()) {
+        int selected=instruments_selected();
+        if (!chooser_said || where || selected!=chooser_last) {
+            sp_n=0;sp_buf[0]=0;sp_cat("Choix instrument. ");
+            if (!chooser_said || where) for (int k=0;k<NINSTRUMENTS;k++) {
+                const instrument_entry_t *entry=&proj.instruments.entries[k];
+                if (!entry->key) continue;
+                sp_cat("Touche ");sp_num((uint32_t)entry->key+1);sp_cat(" ");sp_cat(entry->name);sp_cat(". ");
+            }
+            if (selected>=0) { sp_cat("Envoye : ");sp_cat(proj.instruments.entries[selected].name); }
+            ann_say(sp_buf,0,ANN_NOW);
+        }
+        chooser_said=1;chooser_last=selected;sp.ev=SE_NONE;sp_said=0;
+        return;
+    }
+    if (chooser_said) { chooser_said=0;sp.started=0; }
     sp.ev = SE_NONE;
     if (!sp.started || where) {                       /* everything on the screen */
         sp.started = 1;
@@ -2870,6 +2901,60 @@ void ui_init(void)
     synth_program();                     /* the saved program, which the screen shows */
 }
 
+/* Two physical octaves (F..E), names inside the keys. The final three keys
+ * still send MIDI and update the header, but are omitted from this LCD view. */
+static uint32_t instrument_screen_sig;
+static void draw_instruments(void)
+{
+    const instruments_config_t *c=&proj.instruments;
+    int selected=instruments_selected();
+    uint32_t h=hash(2166136261u,(uint32_t)(selected+1));
+    for (int i=0;i<NINSTRUMENTS;i++) h=hash_s(hash(h,c->entries[i].value),c->entries[i].name);
+    if (h==instrument_screen_sig) return;
+    instrument_screen_sig=h;
+    for (int top=0;top<240;top+=120) {
+        cv_begin(240,120,K_BG);
+        if (!top) {
+            char fallback[8];
+            const char *name="CHOISIR";
+            if (selected>=0) {
+                put_u(put_s(fallback,"T"),(uint32_t)selected+2);
+                name=c->entries[selected].name[0]?c->entries[selected].name:fallback;
+            }
+            cv_rect(0,0,240,32,K_TEXT);
+            cv_text(6,8,&FONT_B,"INSTRU",K_WHITE);
+            text_c(158,3,&FONT_M,name,K_COOL);
+        }
+        for (int octave=0;octave<2;octave++) {
+            int y=(octave?140:36)-top;
+            cv_round(6,y-1,228,100,3,K_LINE);
+            for (int black=0;black<2;black++) for (int w=0;w<7;w++) {
+                int local=WHITE_K[w],key=octave*12+local;
+                int x=8+w*32,width=31,height=98,center=x+16;
+                if (black) {
+                    if (w==6 || WHITE_K[w+1]!=local+2) continue;
+                    key++;x+=24;width=16;height=90;center=x+8;
+                }
+                int chosen=key==selected+1 && key!=0;
+                uint16_t bg=!key?K_COOL:chosen?K_HOT:black?K_KEYB:K_KEYW;
+                uint16_t fg=chosen||black?K_WHITE:K_TEXT;
+                cv_round(x,y,width,height,2,bg);
+                if (!key) {
+                    text_c(center,y+35,&FONT_M,"M",K_TEXT);
+                    continue;
+                }
+                const char *name=c->entries[key-1].name;
+                if (!name[0]) name="-";
+                for (int j=0;name[j] && j<INSTRUMENT_NAME_MAX;j++) {
+                    char letter[2]={name[j],0};
+                    text_c(center,y+3+j*18,&FONT_B,letter,fg);
+                }
+            }
+        }
+        cv_blit(0,(uint32_t)top);
+    }
+}
+
 static void dev_scan(void);
 void ui_frame(void)
 {
@@ -2877,12 +2962,20 @@ void ui_frame(void)
     advanced_poll();
     dev_scan();
     autosave();
-    draw_header();
-    plat_yield();
-    draw_main();
-    plat_yield();
-    draw_status();
-    draw_knobs();
+    if (instruments_active()) {
+        draw_instruments();
+    } else {
+        if (instrument_screen_sig) {
+            instrument_screen_sig=0;
+            memset(ui.sig,0,sizeof ui.sig);
+        }
+        draw_header();
+        plat_yield();
+        draw_main();
+        plat_yield();
+        draw_status();
+        draw_knobs();
+    }
     leds();
     speak();                             /* a screen reader: what changed (announce.c) */
     ann_tick(plat_ms());

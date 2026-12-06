@@ -11,11 +11,15 @@ Mise à jour : 2026-12-05. Ce fichier décrit des **propositions [P]**, pas des 
 
 **Acceptation :** projet réimportable, bouton et encodeur fonctionnels, ancien projet intact ; pas de promesse d'automatisation complète sur la seule inspection du format.
 
+## Sélection d’instrument : validation physique restante
+
+Implémentation : [EDITOR.md](EDITOR.md#sélection-dinstrument). Essayer le maintien T1 et les choix à la main gauche, la lisibilité des 26 libellés de cinq caractères, les valeurs CC du mapping Loopy, le retour du choix depuis Loopy par USB/BLE (sans écho), l’initialisation après reconnexion, les notes tenues/sustain et le retour à l’écran précédent. L’affectation des contrôles aux instruments est reportée à une demande ultérieure. L’export Loopy minimal inspecté n’est pas une description exhaustive de la configuration utilisateur.
+
 ## 2. Valider les huit modes sur le matériel
 
 Implémentation et sémantique livrées en source : [EDITOR.md](EDITOR.md#huit-modes-de-contrôles). Vérifier sur le FM-1 : repérage des touches, LEDs, appui court/maintien, maintiens superposés, feedback et rattrapage MASTER, rappel des profils et reboot. Le build ne vaut pas autorisation de flash.
 
-Extensions proposées : plus de huit modes, garantie de capacité pour toutes les configurations entièrement remplies. Une sélection par MIDI entrant reste à définir ; aucun canal/CC réservé.
+Extensions proposées : plus de huit modes, garantie de capacité pour toutes les configurations entièrement remplies. La sélection de banque/mode par MIDI entrant reste à définir ; le retour d’instrument utilise déjà son canal/CC configuré, sans numéro réservé globalement.
 
 ## 3. Fiabiliser avant usage matériel
 

@@ -1,9 +1,12 @@
 // SPDX-License-Identifier: MPL-2.0
-// Explicit FMC4 codec (imports FMC2/3), independent of the C struct layout. Shared by React and Node tests.
+// Explicit FMC6 codec (imports FMC2/3/4/5), independent of the C struct layout. Shared by React and Node tests.
 import { validateProfile } from "../../app/web/emu/profile.js";
 export const V2_SIZE = 3134;
 export const V3_SIZE = V2_SIZE + 2902;
-export const WIRE_SIZE = V3_SIZE + 3784;
+export const V4_SIZE = V3_SIZE + 3784;
+export const V5_SIZE = V4_SIZE + 123;
+export const WIRE_SIZE = V4_SIZE + 211;
+export const instrumentDefaults = () => ({enabled:0,channel:0,cc:0,entries:Array.from({length:26},(_,i)=>({key:i+1,value:i+1,name:""}))});
 export const JSON_MAX_BYTES = 262144;
 export const modeBindingDefaults = () => ({kind:0,channel:0,number:0,on:0,off:0,toggle:0,led:0,name:"",ramp:0,acceleration:0,ignoreFeedback:0});
 export const MODE_TYPES = ["Conserver", "Réglage classique", "CC absolu", "CC relatif offset 64", "CC relatif complément à deux", "Note", "Program Change", "Macro", "Profil", "Désactivé", "Banque classique"];
@@ -16,9 +19,21 @@ const int = (v, max) => Number.isInteger(v) && v >= 0 && v <= max;
 const name = (s, max) => typeof s === "string" && new RegExp(`^[\\x20-\\x7e]{0,${max}}$`).test(s);
 const fields = (o, names) => o && typeof o === "object" && !Array.isArray(o) && Object.keys(o).length === names.length && names.every(k => Object.hasOwn(o, k));
 const array = (a, n) => Array.isArray(a) && a.length === n;
+function migrateInstruments(old) {
+  if(!fields(old,["enabled","channel","cc","entries"]) || !int(old.enabled,1) || !int(old.channel,16) || !int(old.cc,119) || !array(old.entries,8))fail();
+  const next=instrumentDefaults(),keys=new Set();
+  Object.assign(next,{enabled:old.enabled,channel:old.channel,cc:old.cc});
+  for(const e of old.entries) {
+    if(!fields(e,["key","value","name"]) || !int(e.key,26) || !int(e.value,127) || !name(e.name,12))fail();
+    if(!e.key)continue;
+    if(keys.has(e.key))fail();keys.add(e.key);
+    next.entries[e.key-1]={key:e.key,value:e.value,name:e.name.slice(0,5)};
+  }
+  return next;
+}
 export function defaults() {
   return {
-    format: "fm1-midi-configuration", version: 4, modes: modeDefaults(), name: "Mon FM1", bank: 0,
+    format: "fm1-midi-configuration", version: 6, instruments: instrumentDefaults(), modes: modeDefaults(), name: "Mon FM1", bank: 0,
     encoders: Array.from({length:16}, (_, i) => ({cc: [[74,71,1,7],[73,72,75,76],[16,17,18,19],[20,21,22,23]][i>>2][i%4], channel:0, mode:0, name:"", ramp:0, acceleration:0, ignoreFeedback:0})),
     switches: Array.from({length:164}, () => ({type:0, channel:0, number:0, on:0, off:0, toggle:0, led:0, name:""})),
     macros: Array.from({length:4}, () => ({name:"", steps:[]})),
@@ -38,8 +53,10 @@ export function validate(value) {
     });
     value.version=4;
   }
+  if(value?.version===4 && fields(value,["format","version","name","bank","encoders","switches","macros","modes"])) value={...value,version:6,instruments:instrumentDefaults()};
+  if(value?.version===5 && fields(value,["format","version","name","bank","encoders","switches","macros","modes","instruments"])) value={...value,version:6,instruments:migrateInstruments(value.instruments)};
   const c = value;
-  if (!fields(c, ["format","version","name","bank","encoders","switches","macros","modes"]) || c.format !== "fm1-midi-configuration" || c.version !== 4 || !name(c.name,16) || !int(c.bank,3) || !array(c.encoders,16) || !array(c.switches,164) || !array(c.macros,4)) fail();
+  if (!fields(c, ["format","version","name","bank","encoders","switches","macros","modes","instruments"]) || c.format !== "fm1-midi-configuration" || c.version !== 6 || !name(c.name,16) || !int(c.bank,3) || !array(c.encoders,16) || !array(c.switches,164) || !array(c.macros,4)) fail();
   for (const e of c.encoders) if (!fields(e,["cc","channel","mode","name","ramp","acceleration","ignoreFeedback"]) || !int(e.cc,119) || !int(e.channel,16) || !int(e.mode,2) || !name(e.name,8) || !int(e.ramp,2000) || !int(e.acceleration,2) || !int(e.ignoreFeedback,1)) fail();
   c.switches.forEach((s,i) => {
     if (!fields(s,["type","channel","number","on","off","toggle","led","name"]) || !int(s.type,7) || !int(s.channel,16) || !int(s.number,127) || !int(s.on,127) || !int(s.off,127) || !int(s.toggle,1) || !int(s.led,3) || !name(s.name,8)) fail();
@@ -66,6 +83,11 @@ export function validate(value) {
       if((i<8&&(b.toggle||(b.kind>4&&b.kind!==9))) || (i===7&&[3,4].includes(b.kind)) || (i>=8&&[3,4].includes(b.kind)) || ([41,46].includes(i)&&![0,1].includes(b.kind)))fail();
     });
   }
+  const ins=c.instruments;
+  if(!fields(ins,["enabled","channel","cc","entries"]) || !int(ins.enabled,1) || !int(ins.channel,16) || !int(ins.cc,119) || !array(ins.entries,26))fail();
+  for(const [i,e] of ins.entries.entries()) {
+    if(!fields(e,["key","value","name"]) || e.key!==i+1 || !int(e.value,127) || !name(e.name,5))fail();
+  }
   return structuredClone(c);
 }
 export function encode(value) {
@@ -74,7 +96,7 @@ export function encode(value) {
   const u8 = v => { bytes[o++] = v; };
   const u16 = v => { view.setUint16(o,v,true); o+=2; };
   const text = (s,n) => { for (let i=0;i<n;i++) u8(i<s.length?s.charCodeAt(i):0); };
-  text("FMC4",4); u8(c.bank);
+  text("FMC6",4); u8(c.bank);
   for (const e of c.encoders) { u8(e.cc); u8(e.channel); u8(e.mode); text(e.name,9); }
   for (const s of c.switches) { for (const k of ["type","channel","number","on","off","toggle","led"]) u8(s[k]); text(s.name,9); }
   for (const e of c.encoders) { u16(e.ramp); u8(e.acceleration); u8(e.ignoreFeedback); }
@@ -89,28 +111,32 @@ export function encode(value) {
   m.bindings.forEach(row=>row.forEach(b=>{for(const k of ["kind","channel","number","on","off","toggle","led"])u8(b[k]);}));
   m.bindings.forEach(row=>row.forEach(b=>text(b.name,9)));
   m.bindings.forEach(row=>row.slice(0,8).forEach(b=>{u16(b.ramp);u8(b.acceleration);u8(b.ignoreFeedback);}));
+  const ins=c.instruments;u8(ins.enabled);u8(ins.channel);u8(ins.cc);
+  ins.entries.forEach(e=>{u8(e.key);u8(e.value);text(e.name,6);});
   if (o !== WIRE_SIZE) throw new Error("Codec size mismatch");
   return bytes;
 }
 export function decode(bytes) {
-  if (!(bytes instanceof Uint8Array) || ![WIRE_SIZE,V2_SIZE,V3_SIZE].includes(bytes.length)) fail();
+  if (!(bytes instanceof Uint8Array) || ![WIRE_SIZE,V2_SIZE,V3_SIZE,V4_SIZE,V5_SIZE].includes(bytes.length)) fail();
   const view = new DataView(bytes.buffer,bytes.byteOffset,bytes.byteLength); let o=0;
   const u8=()=>bytes[o++], u16=()=>{const v=view.getUint16(o,true);o+=2;return v;};
   const text=n=>{const b=bytes.slice(o,o+n);o+=n;const z=b.indexOf(0);if(z<0 && n!==4)fail();return String.fromCharCode(...b.slice(0,z<0?n:z));};
-  const magic=text(4);if(!((magic==="FMC2"&&bytes.length===V2_SIZE)||(magic==="FMC3"&&bytes.length===V3_SIZE)||(magic==="FMC4"&&bytes.length===WIRE_SIZE)))fail();
+  const magic=text(4);if(!((magic==="FMC2"&&bytes.length===V2_SIZE)||(magic==="FMC3"&&bytes.length===V3_SIZE)||(magic==="FMC4"&&bytes.length===V4_SIZE)||(magic==="FMC5"&&bytes.length===V5_SIZE)||(magic==="FMC6"&&bytes.length===WIRE_SIZE)))fail();
   const c=defaults();c.bank=u8();
   const encoders=Array.from({length:16},()=>({cc:u8(),channel:u8(),mode:u8(),name:text(9)}));
   c.switches=Array.from({length:164},()=>({type:u8(),channel:u8(),number:u8(),on:u8(),off:u8(),toggle:u8(),led:u8(),name:text(9)}));
   c.encoders=encoders.map(e=>({...e,ramp:u16(),acceleration:u8(),ignoreFeedback:u8()}));
   c.macros=Array.from({length:4},()=>{const name=text(9),count=u8();if(count>8)fail();const steps=Array.from({length:8},()=>({delay:u16(),type:u8(),channel:u8(),number:u8(),value:u8()}));return {name,steps:steps.slice(0,count)};});
   c.name=text(17);
-  if(magic==="FMC3"||magic==="FMC4") {
+  if(magic!=="FMC2") {
     c.modes={enabled:u8(),startup:u8(),hold:u16(),names:Array.from({length:8},()=>text(9)),selectors:Array.from({length:41},()=>({mode:u8(),behavior:u8()})),bindings:Array.from({length:8},()=>Array.from({length:49},()=>({kind:u8(),channel:u8(),number:u8(),on:u8(),off:u8(),toggle:u8(),led:u8()})))};
   }
-  if(magic==="FMC4") {
+  if(["FMC4","FMC5","FMC6"].includes(magic)) {
     c.modes.bindings.forEach(row=>row.forEach(b=>Object.assign(b,{name:text(9),ramp:0,acceleration:0,ignoreFeedback:0})));
     c.modes.bindings.forEach(row=>row.slice(0,8).forEach(b=>Object.assign(b,{ramp:u16(),acceleration:u8(),ignoreFeedback:u8()})));
-  } else if(magic==="FMC3") c.version=3;
+  } else if(magic==="FMC3") { c.version=3;delete c.instruments; }
+  if(magic==="FMC5")c.instruments=migrateInstruments({enabled:u8(),channel:u8(),cc:u8(),entries:Array.from({length:8},()=>({key:u8(),value:u8(),name:text(13)}))});
+  if(magic==="FMC6")c.instruments={enabled:u8(),channel:u8(),cc:u8(),entries:Array.from({length:26},()=>({key:u8(),value:u8(),name:text(6)}))};
   return validate(c);
 }
 export function parse(text) {

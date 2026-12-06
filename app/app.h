@@ -25,7 +25,7 @@ enum { OBJ_PROJ, OBJ_PANEL, OBJ_BLE, OBJ_PROFILE0, OBJ_PROFILE1, OBJ_PROFILE2, O
 void ctl_send(uint32_t pkt, uint32_t to);   /* to: TO_USB | TO_BLE (and TO_SYNTH, TO_NOSYNTH); main loop or the tick.
                                           * Ctl's own notes (to USB or BLE) also play the synth */
 #define PROJ_MAGIC 0x4C544331u           /* "CTL1" */
-#define PROJ_FORMAT 7u                   /* 7: full mode settings; reads formats 2..6 */
+#define PROJ_FORMAT 9u                   /* 9: full-keyboard chooser; reads formats 2..8 */
 enum { CONTROL_ABSOLUTE, CONTROL_REL_OFFSET, CONTROL_REL_TWOS, CONTROL_NMODES };
 #define CONTROL_NAME_MAX 8
 #define CONTROL_PROFILE_BYTES (1 + NBANKS * NKNOBS * (3 + CONTROL_NAME_MAX + 1))
@@ -73,6 +73,15 @@ typedef struct {
 } mode_details_t;
 #define MODE_DETAILS_WIRE_SIZE (8 * MODE_INPUTS * 9 + 8 * MODE_CONTROLS * 4)
 #define MODES_WIRE_SIZE (4 + 8 * 9 + NSWITCHES * 2 + 8 * MODE_INPUTS * 7)
+#define NINSTRUMENTS (SWITCH_KEYS - 1)
+#define INSTRUMENT_NAME_MAX 5
+/* Entry i always belongs to physical key i+1; physical key 0 is the modifier. */
+typedef struct { uint8_t key, value; char name[INSTRUMENT_NAME_MAX + 1]; } instrument_entry_t;
+typedef struct {
+    uint8_t enabled, channel, cc; /* channel 0 follows global, 1..16 explicit */
+    instrument_entry_t entries[NINSTRUMENTS];
+} instruments_config_t;
+#define INSTRUMENTS_WIRE_SIZE (3 + NINSTRUMENTS * (2 + INSTRUMENT_NAME_MAX + 1))
 #define NKNOBS 4
 #define NBANKS 4
 #define NTRACKS 4
@@ -128,6 +137,7 @@ typedef struct {
     advanced_config_t advanced;
     modes_config_t modes;
     mode_details_t mode_details;
+    instruments_config_t instruments;
 } project_t;
 
 extern project_t proj;
@@ -171,7 +181,9 @@ int configuration_busy(void);
 void ui_configuration_loaded(void);
 #define CONFIG_V2_SIZE (4 + CONTROL_PROFILE_BYTES + 4 * NSWITCHES * 16 + 16 * 4 + NMACROS * 58 + 17)
 #define CONFIG_V3_SIZE (CONFIG_V2_SIZE + MODES_WIRE_SIZE)
-#define CONFIG_WIRE_SIZE (CONFIG_V3_SIZE + MODE_DETAILS_WIRE_SIZE)
+#define CONFIG_V4_SIZE (CONFIG_V3_SIZE + MODE_DETAILS_WIRE_SIZE)
+#define CONFIG_V5_SIZE (CONFIG_V4_SIZE + 123)
+#define CONFIG_WIRE_SIZE (CONFIG_V4_SIZE + INSTRUMENTS_WIRE_SIZE)
 int configuration_apply(const project_t *next);
 void advanced_cancel_control(int bank, int knob);
 int configuration_encode(uint8_t *dst, uint32_t len);
@@ -179,7 +191,7 @@ int configuration_import(const uint8_t *src, uint32_t len);
 #define APP_FILES
 #define APP_FILE_COUNT
 uint32_t app_file_count(void);
-#define APP_COMPANION_EXTRAS "editor=fm1-midi/4;schema=configuration/4"
+#define APP_COMPANION_EXTRAS "editor=fm1-midi/6;schema=configuration/6"
 int app_file(uint32_t i, plat_file_info_t *f);
 int app_file_read(uint32_t i, uint32_t off, uint8_t *dst, uint32_t n);
 int app_file_begin(uint32_t i, uint32_t size);
@@ -208,6 +220,18 @@ int modes_master_override(void);
 void modes_feedback(int channel, int type, int number, int value);
 void modes_lights(uint32_t *buttons, uint32_t *keys, uint32_t *db, uint32_t *dk);
 int modes_current(void);
+void instruments_defaults(instruments_config_t *c);
+int instruments_migrate_v5(instruments_config_t *dst, const uint8_t *src);
+int instruments_valid(const instruments_config_t *c);
+void instruments_reset(void);
+void instruments_panic(void);
+int instruments_active(void);
+int instruments_selected(void);
+/* Consumes the configured selection CC, including unmapped values; never echoes. */
+int instruments_feedback(int channel, int type, int number, int value);
+int instruments_event(int key, int down);
+int instruments_blocked(int key);
+int instruments_modifier(int key);
 /* the engine (engine.c): engine_tick from the platform's 1 kHz timer (an interrupt on the device), the
  * rest from the main loop */
 void engine_tick(void);

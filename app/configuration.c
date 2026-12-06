@@ -20,7 +20,7 @@ static uint16_t config_get16(const uint8_t **p) { uint16_t v = (*p)[0] | (uint16
 static void configuration_pack(const project_t *project, uint8_t *dst)
 {
     uint8_t *p = dst;
-    memcpy(p, "FMC4", 4); p += 4;
+    memcpy(p, "FMC6", 4); p += 4;
     *p++ = project->bank;
     for (int b = 0; b < 4; b++) for (int k = 0; k < 4; k++) {
         *p++ = project->cc[b][k]; *p++ = project->controls[b][k].channel; *p++ = project->control_modes[b][k];
@@ -57,6 +57,12 @@ static void configuration_pack(const project_t *project, uint8_t *dst)
         const encoder_options_t *e=&project->mode_details.encoders[mode][k];
         config_put16(&p,e->ramp_ms); *p++=e->acceleration; *p++=e->ignore_feedback;
     }
+    const instruments_config_t *in = &project->instruments;
+    *p++ = in->enabled; *p++ = in->channel; *p++ = in->cc;
+    for (int i=0;i<NINSTRUMENTS;i++) {
+        *p++ = in->entries[i].key; *p++ = in->entries[i].value;
+        memcpy(p, in->entries[i].name, INSTRUMENT_NAME_MAX+1); p += INSTRUMENT_NAME_MAX+1;
+    }
 }
 
 int configuration_encode(uint8_t *dst, uint32_t len)
@@ -68,7 +74,9 @@ int configuration_encode(uint8_t *dst, uint32_t len)
 
 static int configuration_unpack(const uint8_t *src, uint32_t len, project_t *next)
 {
-    if (!src || !((len == CONFIG_WIRE_SIZE && !memcmp(src, "FMC4", 4)) ||
+    if (!src || !((len == CONFIG_WIRE_SIZE && !memcmp(src, "FMC6", 4)) ||
+                         (len == CONFIG_V5_SIZE && !memcmp(src, "FMC5", 4)) ||
+                         (len == CONFIG_V4_SIZE && !memcmp(src, "FMC4", 4)) ||
                          (len == CONFIG_V2_SIZE && !memcmp(src, "FMC2", 4)) ||
                          (len == CONFIG_V3_SIZE && !memcmp(src, "FMC3", 4)))) return -1;
     const uint8_t *p = src + 4;
@@ -108,7 +116,7 @@ static int configuration_unpack(const uint8_t *src, uint32_t len, project_t *nex
         }
     }
     memset(&next->mode_details, 0, sizeof next->mode_details);
-    if (len == CONFIG_WIRE_SIZE) {
+    if (len >= CONFIG_V4_SIZE) {
         memcpy(next->mode_details.names,p,sizeof next->mode_details.names); p += sizeof next->mode_details.names;
         for (int mode=0;mode<NCONTROL_MODES;mode++) for (int k=0;k<MODE_CONTROLS;k++) {
             encoder_options_t *e=&next->mode_details.encoders[mode][k];
@@ -117,6 +125,16 @@ static int configuration_unpack(const uint8_t *src, uint32_t len, project_t *nex
     } else if (len == CONFIG_V3_SIZE) {
         for (int mode=0;mode<NCONTROL_MODES;mode++) for (int k=0;k<7;k++) next->mode_details.encoders[mode][k].acceleration=1;
     }
+    instruments_defaults(&next->instruments);
+    if (len == CONFIG_WIRE_SIZE) {
+        instruments_config_t *in = &next->instruments;
+        in->enabled = *p++; in->channel = *p++; in->cc = *p++;
+        for (int i=0;i<NINSTRUMENTS;i++) {
+            in->entries[i].key = *p++; in->entries[i].value = *p++;
+            memcpy(in->entries[i].name, p, INSTRUMENT_NAME_MAX+1); p += INSTRUMENT_NAME_MAX+1;
+        }
+    }
+    if (len == CONFIG_V5_SIZE && instruments_migrate_v5(&next->instruments,p)) return -1;
     return project_valid(next) ? 0 : -1;
 }
 
@@ -183,7 +201,7 @@ int app_file_read(uint32_t i, uint32_t off, uint8_t *dst, uint32_t n)
 }
 int app_file_begin(uint32_t i, uint32_t size)
 {
-    if (i > 4 || (size != CONFIG_WIRE_SIZE && size != CONFIG_V2_SIZE && size != CONFIG_V3_SIZE) || configuration_busy()) return -1;
+    if (i > 4 || (size != CONFIG_WIRE_SIZE && size != CONFIG_V2_SIZE && size != CONFIG_V3_SIZE && size != CONFIG_V4_SIZE && size != CONFIG_V5_SIZE) || configuration_busy()) return -1;
     config_file = (int)i; config_received = 0;
     return 0;
 }
@@ -196,7 +214,7 @@ int app_file_write(uint32_t i, uint32_t off, const uint8_t *src, uint32_t n)
 int app_file_commit(uint32_t i, uint32_t size, uint32_t crc)
 {
     static project_t next PLAT_POOL;
-    if (config_file != (int)i || config_received != size || (size != CONFIG_WIRE_SIZE && size != CONFIG_V2_SIZE && size != CONFIG_V3_SIZE) ||
+    if (config_file != (int)i || config_received != size || (size != CONFIG_WIRE_SIZE && size != CONFIG_V2_SIZE && size != CONFIG_V3_SIZE && size != CONFIG_V4_SIZE && size != CONFIG_V5_SIZE) ||
         configuration_busy() || config_crc(config_transfer, size) != crc || configuration_unpack(config_transfer, size, &next)) return -1;
     config_file = -1;
     return !i ? configuration_apply(&next) : project_store_save(OBJ_PROFILE0 + i - 1, &next);

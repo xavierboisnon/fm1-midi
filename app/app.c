@@ -3,6 +3,7 @@
 /* CTL-1 on fm1-base: the app's unity build (compiled into fm1-base's, after the platform and its lib/touch.c) and
  * the glue between fm1-base's contract (app.h) and Ctl's parts: the settings (project.c), the engine (engine.c), the
  * UI (ui.c) and the GM synth (dsp/gm.c, its own -O2 unit). */
+#include "instruments.c"
 #include "project.c"
 #include "controls.c"
 #include "modes.c"

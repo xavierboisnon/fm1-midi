@@ -10,7 +10,7 @@ int project_store_save(uint32_t obj, const project_t *p)
 {
     const uint8_t *src = (const uint8_t *)p;
     uint32_t in = 0, out = 8;
-    memcpy(project_storage, "FMP7", 4);
+    memcpy(project_storage, "FMP9", 4);
     uint32_t size = sizeof *p;
     for (int i = 0; i < 4; i++) project_storage[4+i] = (uint8_t)(size >> (8*i));
     while (in < size) {
@@ -38,8 +38,9 @@ int project_store_load(uint32_t obj, project_t *p)
 {
     int n = plat_store_load(obj, project_storage, sizeof project_storage);
     memset(p, 0, sizeof *p);
+    instruments_defaults(&p->instruments);
     if (n < 0) return n;
-    if (n < 8 || (memcmp(project_storage, "FMP6", 4) && memcmp(project_storage, "FMP7", 4))) {
+    if (n < 8 || (memcmp(project_storage, "FMP6", 4) && memcmp(project_storage, "FMP7", 4) && memcmp(project_storage, "FMP8", 4) && memcmp(project_storage, "FMP9", 4))) {
         memcpy(p, project_storage, (uint32_t)n < sizeof *p ? (uint32_t)n : sizeof *p);
         if (p->format == 5u && (n == (int)__builtin_offsetof(project_t, modes) || n == (int)((__builtin_offsetof(project_t, modes)+3u)&~3u))) {
             memset(&p->modes, 0, sizeof p->modes); p->format = PROJ_FORMAT; return sizeof *p;
@@ -49,8 +50,12 @@ int project_store_load(uint32_t obj, project_t *p)
     uint32_t size = 0, in = 8, out = 0;
     for (int i = 0; i < 4; i++) size |= (uint32_t)project_storage[4+i] << (8*i);
     int legacy = !memcmp(project_storage, "FMP6", 4);
+    int v7 = !memcmp(project_storage, "FMP7", 4);
+    int v8 = !memcmp(project_storage, "FMP8", 4);
     uint32_t old_size = (__builtin_offsetof(project_t, mode_details)+3u)&~3u;
-    if (size != (legacy ? old_size : sizeof *p)) return -1;
+    uint32_t v7_size = (__builtin_offsetof(project_t, instruments)+3u)&~3u;
+    uint32_t v8_size = (__builtin_offsetof(project_t, instruments)+123u+3u)&~3u;
+    if (size != (legacy ? old_size : v7 ? v7_size : v8 ? v8_size : sizeof *p)) return -1;
     while (in < (uint32_t)n && out < size) {
         uint8_t tag = project_storage[in++];
         uint32_t count = (tag & 127) + 1u;
@@ -69,6 +74,15 @@ int project_store_load(uint32_t obj, project_t *p)
         if (p->format != 6u) return -1;
         memset(&p->mode_details, 0, sizeof p->mode_details);
         for (int m=0;m<NCONTROL_MODES;m++) for (int k=0;k<7;k++) p->mode_details.encoders[m][k].acceleration=1;
+        p->format=PROJ_FORMAT;
+    }
+    if (v7) {
+        if (p->format != 7u) return -1;
+        instruments_defaults(&p->instruments);
+        p->format = PROJ_FORMAT;
+    }
+    if (v8) {
+        if (p->format != 8u || instruments_migrate_v5(&p->instruments,(const uint8_t *)&p->instruments)) return -1;
         p->format=PROJ_FORMAT;
     }
     return sizeof *p;
@@ -115,6 +129,7 @@ void project_defaults(void)
     memset(&proj, 0, sizeof proj);
     proj.magic = PROJ_MAGIC;
     proj.format = PROJ_FORMAT;
+    instruments_defaults(&proj.instruments);
 #if PLAT_SMK37
     smk_cc_defaults();
 #endif
@@ -147,7 +162,7 @@ int project_valid(const project_t *p)
     int b, k;
     if (p->magic != PROJ_MAGIC || p->format != PROJ_FORMAT)
         return 0;
-    if (!advanced_valid(&p->advanced) || !modes_valid(&p->modes) || !mode_details_valid(&p->mode_details))
+    if (!advanced_valid(&p->advanced) || !modes_valid(&p->modes) || !mode_details_valid(&p->mode_details) || !instruments_valid(&p->instruments))
         return 0;
     if (p->chan > 15u || p->vel < 1u || p->vel > 127u || p->octave < -3 || p->octave > 3 ||
         p->program > 127u || p->bank >= NBANKS || p->root > 11u || p->scale >= NSCALES ||

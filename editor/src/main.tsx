@@ -11,7 +11,9 @@ type Binding = {type:number;channel:number;number:number;on:number;off:number;to
 type Step = {delay:number;type:number;channel:number;number:number;value:number};
 type ModeBinding = {name:string;ramp:number;acceleration:number;ignoreFeedback:number;kind:number;channel:number;number:number;on:number;off:number;toggle:number;led:number};
 type Modes = {enabled:number;startup:number;hold:number;names:string[];selectors:{mode:number;behavior:number}[];bindings:ModeBinding[][]};
-type Config = {modes:Modes;format:string;version:number;name:string;bank:number;encoders:Encoder[];switches:Binding[];macros:{name:string;steps:Step[]}[]};
+type InstrumentEntry = {key:number;value:number;name:string};
+type Instruments = {enabled:number;channel:number;cc:number;entries:InstrumentEntry[]};
+type Config = {instruments:Instruments;modes:Modes;format:string;version:number;name:string;bank:number;encoders:Encoder[];switches:Binding[];macros:{name:string;steps:Step[]}[]};
 const CHANNELS=Array.from({length:17},(_,i)=>i ? String(i) : "Général");
 const clone = <T,>(v:T):T => JSON.parse(JSON.stringify(v));
 const HELP = {
@@ -64,7 +66,33 @@ function ChoiceField({label,value,options,onChange,help}: {label:string;value:nu
 function EncoderOptions({value,onChange,suffix}: {value:{acceleration:number;ramp:number;ignoreFeedback:number};onChange:(key:"acceleration"|"ramp"|"ignoreFeedback",v:number)=>void;suffix:string}) {
     return <><Select help={HELP.acceleration} label={`Accélération ${suffix}`} value={value.acceleration} options={["Rapide (CTL-1)","Désactivée","Douce"]} onChange={v=>onChange("acceleration",v)}/><NumberField help={HELP.ramp} label={`Interpolation ${suffix} (ms)`} value={value.ramp} max={2000} onChange={v=>onChange("ramp",v)}/><Select help={HELP.feedback} label={`Feedback ${suffix}`} value={value.ignoreFeedback} options={["Suivre et arrêter la rampe","Ignorer"]} onChange={v=>onChange("ignoreFeedback",v)}/><small>Accélération et interpolation : format absolu uniquement.</small></>;
 }
+const WHITE_KEYS=[0,2,4,6,7,9,11,12,14,16,18,19,21,23,24,26];
+function InstrumentPreview({value,selected,choose}: {value:Instruments;selected:number;choose:(index:number)=>void}) {
+    const chosen=selected>=0?(value.entries[selected].name||`T${selected+2}`):"CHOISIR";
+    return <svg className="instrument-preview" viewBox="0 0 240 240" role="img" aria-label="Aperçu de l’écran Instruments sur deux octaves">
+        <rect width="240" height="240" fill="#fbf8f1"/>
+        <rect width="240" height="32" fill="#1e2b5a"/>
+        <text x="6" y="23" fontSize="14" fontWeight="bold" fill="#fff">INSTRU</text>
+        <text x="158" y="25" textAnchor="middle" fontSize="23" fontWeight="bold" fill="#d9a21b">{chosen}</text>
+        {[0,1].map(octave=>{
+            const y=octave?140:36;
+            return <g key={octave}>
+                <rect x="6" y={y-1} width="228" height="100" rx="3" fill="#ddd4c2"/>
+                {[false,true].flatMap(black=>WHITE_KEYS.slice(0,7).map((local,w)=>{
+                    if(black&&(w===6||WHITE_KEYS[w+1]!==local+2))return null;
+                    const key=octave*12+local+(black?1:0),x=8+w*32+(black?24:0),center=x+(black?8:16),active=key>0&&key===selected+1;
+                    const text=key?(value.entries[key-1].name||"-"):"M";
+                    return <g key={key} role={key?"button":undefined} tabIndex={key?0:undefined} aria-label={key?`Éditer le nom T${key+1}`:"Maintien T1"} onClick={()=>key&&choose(key-1)} onKeyDown={e=>{if(key&&(e.key==="Enter"||e.key===" ")){e.preventDefault();choose(key-1);}}}>
+                        <rect x={x} y={y} width={black?16:31} height={black?90:98} rx="2" fill={!key?"#d9a21b":active?"#e5482e":black?"#1e2b5a":"#fffdf8"}/>
+                        {key?text.split("").map((letter,j)=><text key={j} x={center} y={y+16+j*18} textAnchor="middle" fontSize="15" fontWeight="bold" fill={active||black?"#fff":"#1e2b5a"}>{letter}</text>):<text x={center} y={y+58} textAnchor="middle" fontSize="23" fontWeight="bold">M</text>}
+                    </g>;
+                }))}
+            </g>;
+        })}
+    </svg>;
+}
 function App() {
+    const [instrument,setInstrument]=useState(-1);
     const [mode,setMode]=useState(0), [modeInput,setModeInput]=useState(0), [selector,setSelector]=useState(0);
     const [config,setConfig]=useState<Config>(defaults());
     const [dirty,setDirty]=useState(false), [tab,setTab]=useState("Encodeurs"), [selected,setSelected]=useState(0), [macro,setMacro]=useState(0);
@@ -134,9 +162,21 @@ function App() {
             <div className="actions"><button id="read" disabled={busy||!client} onClick={read}>Lire depuis le FM-1</button><button id="send" className="primary" disabled={busy||!client} onClick={send}>Envoyer la configuration</button><button disabled={busy} onClick={exportFile}>Exporter JSON</button><label className="file">Importer JSON<input aria-label="Importer JSON" type="file" accept=".json,application/json" disabled={busy} onChange={ev=>{const f=ev.target.files?.[0];ev.target.value="";if(!f)return;if(f.size>JSON_MAX_BYTES){setStatus("Fichier trop volumineux (256 Kio).");return;}task(async()=>{setPending(parse(await f.text()));setStatus("Fichier vérifié : confirmez le remplacement du brouillon.");});}}/></label></div>
             {pending&&<aside><p>Remplacer le brouillon par « {pending.name||"Sans nom"} » ? Les changements non exportés seront perdus. L'appareil sera modifié uniquement après Envoyer.</p><button disabled={busy} onClick={()=>{setConfig(pending);setPending(null);setDirty(true);setStatus("Brouillon remplacé. Envoyez-le pour l'activer.");}}>Remplacer le brouillon</button><button onClick={()=>setPending(null)}>Annuler</button></aside>}
         </section>
-        <nav aria-label="Réglages">{["Modes","Encodeurs","Boutons et touches","Macros","Profils","Aide"].map(t=><button key={t} aria-pressed={tab===t} onClick={()=>setTab(t)}>{t}</button>)}</nav>
+        <nav aria-label="Réglages">{["Instruments","Modes","Encodeurs","Boutons et touches","Macros","Profils","Aide"].map(t=><button key={t} aria-pressed={tab===t} onClick={()=>setTab(t)}>{t}</button>)}</nav>
         {tab==="Aide"&&<section aria-label="Aide de l’éditeur"><Guide/></section>}
         <fieldset disabled={busy} className="workspace" hidden={tab==="Aide"}>
+        {tab==="Instruments"&&<><h2>Sélection d’instrument</h2><p>Maintenez la touche la plus à gauche avec le petit doigt, puis choisissez l’instrument avec une autre touche. Un seul CC est envoyé à l’appui, avec une valeur par instrument. Les contrôles gardent leurs affectations.</p>
+        <div className="row"><Select label="Sélection d’instrument" value={config.instruments.enabled} options={["Désactivée","Activée"]} help="La touche physique 1 devient le modificateur global. L’aide s’ouvre immédiatement ; relâcher restaure l’écran et les actions précédentes." onChange={v=>update(c=>{c.instruments.enabled=v;})}/><Select label="Canal de sélection" value={config.instruments.channel} options={CHANNELS} help={HELP.channel} onChange={v=>update(c=>{c.instruments.channel=v;})}/><NumberField label="CC commun de sélection" value={config.instruments.cc} max={119} help="Même canal et CC dans les deux sens : le FM-1 envoie la valeur de l’instrument et reçoit celle renvoyée par Loopy. Réservez ce couple canal/CC à la sélection. Le retour ne sera pas retransmis." onChange={v=>update(c=>{c.instruments.cc=v;})}/></div>
+        <p>Retour Loopy : renvoyez vers le FM-1 ce même CC, sur le même canal, avec la valeur de l’instrument choisi. La sélection et l’affichage se mettent à jour sans nouvel envoi MIDI. Hors maintien, le nom apparaît brièvement ; pendant le maintien, le bandeau et la touche suivent le choix reçu.</p>
+        <div className="instrument-layout"><div><InstrumentPreview value={config.instruments} selected={instrument} choose={index=>{
+            setInstrument(index);document.querySelector<HTMLInputElement>(`[aria-label="Nom T${index+2}"]`)?.focus();
+        }}/><small>T1 / M = maintien. Toutes les autres touches sont disponibles. Deux octaves, une par rangée, avec les noms agrandis dans les touches. La ligne du haut indique le dernier choix. T25–T27 restent utilisables et éditables, mais ne figurent pas dans ce dessin.</small></div>
+        <div><p>Nommez directement chaque touche, jusqu’à 5 caractères ASCII. Les valeurs sont déjà attribuées : 1 à 26 par défaut. Un nom vide reste sélectionnable. Les anciennes configurations conservent leurs valeurs ; leurs noms sont abrégés à 5 caractères.</p>
+        <div className="instrument-name-grid">{config.instruments.entries.map((entry,i)=><div key={i} onFocus={()=>setInstrument(i)} className={instrument===i?"instrument-name active":"instrument-name"}>
+            <NameField label={`Nom T${i+2}`} max={5} value={entry.name} onChange={v=>update(c=>{c.instruments.entries[i].name=v;})}/><small>Valeur CC : {entry.value}</small>
+        </div>)}</div></div></div>
+        {config.instruments.enabled&&<p>La sélection est prioritaire sur les autres actions du clavier pendant le maintien. {config.modes.selectors[0].mode||config.switches.some((s,i)=>i%41===0&&s.type!==0)||config.modes.bindings.some(row=>![0,1].includes(row[8].kind))?"Attention : l’affectation existante de la touche 1 sera remplacée par le maintien de sélection.":""} Les sélecteurs et actions des autres touches sont temporairement remplacés pendant le choix.</p>}
+        </>}
         {tab==="Modes"&&<><h2>Huit modes</h2><p>Un mode applique uniquement ses affectations explicites. « Conserver » garde la dernière affectation. Les banques A–D restent le socle des commandes sans affectation de mode. Les noms utilisent les caractères ASCII.</p>
         <div className="row"><Select help="Active les huit modes. Désactivé : seuls les réglages classiques des banques A–D sont utilisés." label="Système de modes" value={config.modes.enabled} options={["Désactivé — banques classiques","Activé"]} onChange={v=>update(c=>{c.modes.enabled=v;})}/><Select help={HELP.startup} label="Mode au démarrage" value={config.modes.startup} options={Array.from({length:8},(_,i)=>`${i+1} ${config.modes.names[i]}`)} onChange={v=>update(c=>{c.modes.startup=v;})}/><NumberField help={HELP.threshold} label="Seuil du maintien (ms ; 0 = 300)" value={config.modes.hold} max={2000} onChange={v=>update(c=>{c.modes.hold=v;})}/></div>
         <article><h3>Sélecteurs de mode</h3><p>Les sélecteurs restent accessibles dans tous les modes ; leur LED indique le mode actif. HOME et REC restent réservés. Le changement est immédiat dès l’enfoncement.</p><div className="row"><Select help={HELP.selector} label="Touche de sélection" value={selector} options={[...Array.from({length:27},(_,i)=>`Touche ${i+1}`),...BUTTONS]} onChange={setSelector}/><Select help={HELP.selector} label="Mode sélectionné" value={config.modes.selectors[selector].mode} disabled={[33,38].includes(selector)} options={["Aucun",...Array.from({length:8},(_,i)=>`${i+1} ${config.modes.names[i]}`)]} onChange={v=>update(c=>{c.modes.selectors[selector].mode=v;})}/><Select help={HELP.gesture} label="Geste du sélecteur" value={config.modes.selectors[selector].behavior} options={["Appui — reste actif","Maintien — retour au relâchement","Appui court / maintien"]} onChange={v=>update(c=>{c.modes.selectors[selector].behavior=v;})}/></div></article>

@@ -71,6 +71,7 @@ void advanced_panic(void)
 {
     macro_stop();
     modes_panic();
+    instruments_panic();
     for (int i = 0; i < NSWITCHES; i++) {
         switch_state_t *s = &switch_state[i];
         if (s->on) {
@@ -86,6 +87,7 @@ void advanced_panic(void)
 void advanced_reset(void)
 {
     modes_reset();
+    instruments_reset();
     memset(switch_state, 0, sizeof switch_state);
     memset(switch_feedback, 0, sizeof switch_feedback);
     memset(ramps, 0, sizeof ramps);

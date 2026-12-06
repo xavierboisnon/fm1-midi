@@ -62,6 +62,7 @@ if command -v emcc >/dev/null 2>&1; then
     # fm1-base's page with CTL-1's bits, its worklet with the parts resample (in time at 48 kHz) and midi, and CTL-1's keys
     run emu-page node tests/host/emu_page_test.mjs $B/emu
     run configuration-sysex node tests/host/configuration_test.mjs $B/emu/app.wasm
+    run instruments-ui node tests/host/instruments_test.mjs $B/emu/app.wasm
 else
     echo "  skip emu (no emcc)"
 fi
