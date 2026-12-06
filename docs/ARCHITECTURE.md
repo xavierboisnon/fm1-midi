@@ -1,6 +1,6 @@
 # Architecture FM1 MIDI
 
-Référence : release locale `271928a` (0.3.0), base locale `2313e0e`, vérifications du 2026-12-06. **[C]** source vérifiée ; **[T]** test observé ; **[F]** fichier utilisateur inspecté ; **[U]** information utilisateur ; **[H]** hypothèse non validée ; **[P]** proposition. État courant : [PROJECT_STATE.md](PROJECT_STATE.md) ; choix : [DECISIONS.md](DECISIONS.md).
+Référence : release locale `2546602` (0.3.1), base locale `2313e0e`, vérifications du 2026-12-06. **[C]** source vérifiée ; **[T]** test observé ; **[F]** fichier utilisateur inspecté ; **[U]** information utilisateur ; **[H]** hypothèse non validée ; **[P]** proposition. État courant : [PROJECT_STATE.md](PROJECT_STATE.md) ; choix : [DECISIONS.md](DECISIONS.md).
 
 ## Entrées et modules [C]
 
@@ -99,3 +99,8 @@ Le second export contient deux fichiers JSON de contrôle :
 - Tests : `tests/run_tests.sh`, `tests/host/{controls,profile_storage}_test.c`, `{configuration,editor_browser,emu,emu_page,profile}_test.mjs`, `editor/tests/model.test.mjs`, `tests/scenarios/`.
 - Guides : [EDITOR.md](EDITOR.md), [EMULATOR.md](EMULATOR.md), [VALIDATION.md](VALIDATION.md), [../BUILDING.md](../BUILDING.md), [BACKUP.md](BACKUP.md).
 - Audit initial détaillé, uniquement si nécessaire : `git show c05ed49:docs/ARCHITECTURE.md`. Les constats d'absence de fonctions de cet audit ne décrivent pas le fork actuel.
+
+
+## Relevé Touch : correction 0.3.1 [C/T]
+
+La zone principale ne fait que120pixels. `draw_touch()` place désormais le mode à y88/FONT_T et le relevé à y103/FONT_XS (K_TEXT), après deux barres remontées ; y118 en0.3.0 coupait les glyphes. `touch_readout()` empaquette première touche analogique assise et ADC, et cette valeur participe à la signature de `draw_main()`. Le rafraîchissement ne dépend donc plus d’un changement d’aftertouch. Une indication reste visible au repos. La disposition spécifique SMK-37 est préservée. Le test WASM vérifie les pixels de la ligne, le changement de valeur avec AT saturé et le retour au repos.

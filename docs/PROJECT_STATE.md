@@ -1,6 +1,6 @@
 # État du projet — point de reprise
 
-Mis à jour le **2026-12-06**. Base source : `271928a` (**v0.3.0 locale**), base `2313e0e`. Firmware installé **0.3.0 BLE**, lecture runtime et migration des affectations vérifiées ; calibration et gestes physiques à confirmer. Aucune publication/push de cette version. Vérifier `git status` à chaque reprise.
+Mis à jour le **2026-12-06**. Base source : `2546602` (**v0.3.1 locale préparée**), base `2313e0e`. Dernier firmware installé : **0.3.0 BLE**. L’utilisateur demande uniquement la préparation du paquet corrigé ; aucune installation 0.3.1 autorisée/effectuée. Aucune publication/push. Vérifier `git status` à chaque reprise.
 
 Preuves : **[C]** code ; **[T]** test observé ; **[F]** fichier utilisateur inspecté ; **[U]** déclaration utilisateur ; **[H]** non validé ; **[P]** proposition. Ne pas transformer une discussion en fonctionnalité acquise.
 
@@ -9,6 +9,16 @@ Preuves : **[C]** code ; **[T]** test observé ; **[F]** fichier utilisateur ins
 L’utilisateur a précisé qu’il avait mal compris `--publish` et ne veut pas distribuer ces versions expérimentales à d’autres personnes pour le moment. Le parcours habituel doit rester **versionnement/build/flash locaux**. Toute publication publique future ou réactivation du workflow exige une nouvelle demande explicite reconnaissant cette visibilité ; ne pas assimiler un `--publish` ambigu à cet accord.
 
 Après cette instruction, releases v0.2.0 et v0.1.2 repassées en **brouillon** ; v0.1.1 était déjà en brouillon. Workflow `.github/workflows/release.yml` désactivé côté GitHub (`disabled_manually`). Copies de firmware dans les artefacts CI `packages` des runs 47672846310 et 47668424759 retirées ; fichiers de release conservés dans les brouillons et copies locales intactes. Les tags et le code du dépôt restent publics, aucune modification de visibilité du fork demandée/effectuée. Les copies éventuellement téléchargées auparavant ne peuvent pas être rappelées. Firmware installé 0.2.0 et configuration de l’appareil inchangés. Les sections ci-dessous décrivent la publication historique avant ce retrait.
+
+## Release locale 0.3.1 préparée uniquement — 2026-12-06 [C/T/U]
+
+L’utilisateur a demandé de continuer le correctif, puis a explicitement choisi **« Préparer seulement le paquet »** après détection USB sans FM-1 (seul Gestionnaire IAC présent). Aucun flash ni demande d’accord d’installation pour cette version. Dernière version physique observée : 0.3.0, décrite ci-dessous. Refaire les contrôles USB/backup/package et obtenir un accord pour appareil/paquet/hash si l’utilisateur demande plus tard l’installation.
+
+Correctif affichage `c49b94a`, commit de version seul **2546602e900985e4ce5e4f216adf9e7a0e17b1f3**, tag annoté local **v0.3.1** au même HEAD ; PATCH compatible, format inchangé (v11/FMC8). Arbre/sous-modules propres avant build. Versions distantes vérifiées en lecture seule, aucun numéro0.3.1 alloué ; tags CTL exclus. Sept tests de versionnage rejoués, réussis. Aucun push/publication ni CI.
+
+Build local FM-1 **Bluetooth** `--board fm1 --release 0.3.1`, SDK existant et Docker isolé. Paquet **app/build/ctl-0.3.1.fwsc**, 616816octets, build **DA2213EA**, identité **FM-1_6000301**, SHA-256 **60fa0e7d3e45f3bee2e2adcd3dc0e9b6fd296a908849b6edcfaa9ad595770cd0**. Sidecar release propre/version/source/variante/dépendances et parse du paquet sans force vérifiés. Image539424octets, RAM données82760/98304, pool277120/344064 ; contrôles linker/registres réussis (`release-0.3.1-local.log`). Binaire préservé `ctl-0.3.1-app.bin`, alias canoniques actualisés ; simulations OTA et update-loader réussies sur ce paquet exact (`release-0.3.1-ota.log`, `release-0.3.1-loader.log`). Validation inchangée de40 groupes et capture simulée ci-dessous réutilisée. Aucun essai physique du correctif établi.
+
+Usage release-flash/flash déclaré avec le collecteur corrigé ; rapport provisoire de tour partagé disponible, sans division artificielle entre les deux skills. La fenêtre5h a changé pendant le tour : delta non comparable, pas un défaut de collecte. Le rapport courant reste provisoire jusqu’à la fin de la réponse.
 
 ## Correctif du relevé ADC invisible — 2026-12-06 [U/C/T]
 
