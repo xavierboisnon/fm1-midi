@@ -5,6 +5,7 @@ Ce fork ajoute des encodeurs configurables, actions CC/Note/PC, banques, feedbac
 - [Guide : prérequis, émulateur et refresh, build, installation FM-1 et essai Loopy](docs/GUIDE_TEST_FM1.md)
 - [Essayer l'éditeur et l'émulateur local](docs/EDITOR.md)
 - [Fonctions disponibles, limites et prochaines validations](docs/ROADMAP.md)
+- [Versions XKontrol : SemVer 0.x, builds Git et releases](docs/VERSIONING.md)
 - [Architecture du fork et audit initial](docs/ARCHITECTURE.md)
 - [Préparation d'un essai matériel explicitement autorisé](docs/VALIDATION.md)
 

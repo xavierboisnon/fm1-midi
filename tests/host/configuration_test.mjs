@@ -2,6 +2,7 @@
 // The real fm1-base SysEx file protocol and C codec, through the actual WASM build.
 import assert from "node:assert/strict";
 import {readFileSync} from "node:fs";
+import {createHash} from "node:crypto";
 import {Companion,frame,crc32} from "../../base/web/companion/companion.js";
 import {defaults,encode,decode,WIRE_SIZE} from "../../editor/src/model.js";
 let mem;
@@ -12,7 +13,9 @@ const run=(n=10)=>{for(let i=0;i<n;i++)ex.web_render(128);};run();
 const input=new EventTarget();
 const output={send(bytes){assert(bytes.length<=642);new Uint8Array(mem.buffer,ex.web_sx_in_buf(),bytes.length).set(bytes);ex.web_sx_in(bytes.length);run();const length=ex.web_sx_out_len();const data=new Uint8Array(mem.buffer,ex.web_sx_out_buf(),length).slice();ex.web_sx_out_clear();let start=0;for(let i=0;i<data.length;i++)if(data[i]===247){const event=new Event("midimessage");event.data=data.slice(start,i+1);input.dispatchEvent(event);start=i+1;}}};
 const c=new Companion(input,output,{timeout:100,tries:1});
-const hello=await c.hello();assert.equal(hello.extras.schema,"configuration/6");assert.equal(hello.files,5);
+const meta=JSON.parse(readFileSync((process.argv[2]||"app/build/emu/app.wasm")+".version.json","utf8"));
+assert.equal(meta.sha256,createHash("sha256").update(readFileSync(process.argv[2]||"app/build/emu/app.wasm")).digest("hex"));
+const hello=await c.hello();assert.equal(hello.name,"XKontrol");assert.equal(hello.appVersion,meta.version);assert.equal(hello.extras.schema,"configuration/6");assert.equal(hello.files,5);
 const files=await c.files();assert.equal(files[0].size,WIRE_SIZE);assert.equal(files[4].size,0);
 const original=await c.read(0);const initial=decode(original);initial.name="Mon FM1";assert.deepEqual(initial,defaults());
 const next=defaults();next.name="Loopy";next.bank=2;

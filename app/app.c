@@ -80,11 +80,19 @@ void app_splash(void)                    /* ui.c's paper and ink */
     lcd_fill(0, 0, 240, 240, RGB(251, 248, 241));
     cv_begin(240, 64, RGB(251, 248, 241));
     {
-        int32_t w = text_w(&FONT_L, APP_NAME);
-        cv_text((240 - w) / 2, 0, &FONT_L, APP_NAME, RGB(30, 43, 90));
-        cv_rect((240 - w) / 2, 37, w, 2, RGB(229, 72, 46));
-        w = text_w(&FONT_S, APP_TAGLINE);
-        cv_text((240 - w) / 2, 44, &FONT_S, APP_TAGLINE, RGB(122, 128, 152));
+        /* FONT_L contains capitals only. Double FONT_B in place to preserve
+         * the mixed-case title without another font or a scratch buffer. */
+        int32_t w = text_w(&FONT_B, APP_NAME);
+        cv_text((120 - w) / 2, 0, &FONT_B, APP_NAME, RGB(30, 43, 90));
+        for (int y=15;y>=0;y--) for (int x=119;x>=0;x--) {
+            uint16_t pixel=cv_px[y*240+x];
+            cv_px[(y*2)*240+x*2]=cv_px[(y*2)*240+x*2+1]=pixel;
+            cv_px[(y*2+1)*240+x*2]=cv_px[(y*2+1)*240+x*2+1]=pixel;
+        }
+        const char *version="v" APP_VERSION;
+        const felucca_font_t *font=text_w(&FONT_S,version)<=228?&FONT_S:&FONT_XS;
+        w = text_w(font, version);
+        cv_text((240 - w) / 2, 44, font, version, RGB(122, 128, 152));
     }
     cv_blit(0, 92);
 }

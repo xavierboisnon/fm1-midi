@@ -5,3 +5,7 @@ __pycache__/
 *.o
 node_modules/
 editor/dist/
+
+# Generated version header; build.sh refreshes it before every target.
+/app/build_version.h
+/app/.build_version.h.*.tmp

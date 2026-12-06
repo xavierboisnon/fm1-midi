@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: MPL-2.0
 # Copyright (C) 2026 Charles Vestal
 # Build CTL-1 with fm1-base (base/, a git submodule; see BUILDING.md).
-#   ./build.sh [--board fm1|smk37] [--model pro|elite|mke] [--release X.Y] [--no-ble] [--host | --web]
+#   ./build.sh [--board fm1|smk37] [--model pro|elite|mke] [--release X.Y.Z] [--no-ble] [--host | --web]
 #   JIELI_TOOLCHAIN  JieLi Linux toolchain (default: ~/.jieli/toolchain)
 #   AC79_SDK         JieLi AC79 SDK checkout (default: ~/fw-AC79_AIoT_SDK)
 #   PYTHON           a Python with Pillow (and libraqm, for the fonts)
@@ -62,11 +62,14 @@ while [ "$remaining" -gt 0 ]; do
             ;;
     esac
 done
+if [ "$#" -eq 1 ] && [ "$1" = "--version" ]; then
+    exec "$PY" tools/version.py
+fi
 [ -f base/tools/build.py ] || { echo "build.sh: no fm1-base in base/ (git submodule update --init --recursive)"; exit 1; }
 "$PY" -c 'import PIL' 2>/dev/null || { echo "build.sh: $PY has no Pillow (pip3 install Pillow)"; exit 1; }
 case " $* " in
     *" --web "*)                            # the emulator: fm1-base's page with CTL-1's bits (tools/emu_page.py)
-        "$PY" base/tools/build.py app "$@"
+        "$PY" tools/build_xkontrol.py "$@"
         exec "$PY" tools/emu_page.py;;
 esac
-exec "$PY" base/tools/build.py app "$@"
+exec "$PY" tools/build_xkontrol.py "$@"

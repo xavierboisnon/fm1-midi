@@ -44,7 +44,7 @@ On Linux x86-64 the toolchain runs natively and no container is needed.
 ```
 ./build.sh                         # app/build/ctl.fwsc: USB MIDI, TRS MIDI in and Bluetooth MIDI
 ./build.sh --no-ble                # app/build/ctl-usb.fwsc: without Bluetooth
-./build.sh --release X.Y           # app/build/ctl-X.Y.fwsc, identity FM-1_6XXYYZZ (0.1 is FM-1_6000100)
+./build.sh --release X.Y.Z         # app/build/ctl-X.Y.Z.fwsc, identity FM-1_6XXYYZZ (0.1 is FM-1_6000100)
 ./build.sh --host                  # the simulator: app/build/host/ctl_host (--no-ble: ctl-usb_host)
 ./build.sh --web                   # the browser emulator: app/build/emu/ (fm1-base's page and parts; CTL-1's bits: app/web/emu/)
 ./build.sh --board smk37 --model pro  # app/build/ctl-smk37.fwsc
@@ -107,33 +107,41 @@ firmware back from a Mac; otherwise recovery needs [FM-1-transporter](https://gi
 
 ## Publishing a release
 
-A release is built on GitHub from its tag, so anyone can check that the package came from this source:
-`.github/workflows/release.yml` calls the shared FM-1 builder,
-[`zvenson/fm1-build` at `v1`](https://github.com/zvenson/fm1-build/tree/v1) (as LOOM-8, MONK-1, X0X and Melodee do).
-The builder checks out the tagged commit, installs JieLi's Linux toolchain and the AC79 SDK at its fixed tag, runs
-`./build.sh --no-ble --release X.Y` and `./build.sh --release X.Y` (with fm1-base and felucca-bsp at the commits
-this one links) and `tests/run_tests.sh` (a failing test stops the release; the browser build's test needs
-Emscripten, which the builder does not have, and is skipped there), then signs build provenance for both packages
-and their apps: `ctl-X.Y.fwsc` and `ctl-X.Y-app.bin` (with Bluetooth), `ctl-usb-X.Y.fwsc` and `ctl-usb-X.Y-app.bin`
-(without). The Firmware Hub shows such packages as built from source.
+XKontrol uses MAJOR.MINOR.PATCH, starting at **0.1.0**. The source of truth is
+`XKONTROL_VERSION` in `app/version.h`. During initial development, features and
+breaking changes increase the minor number; compatible fixes increase patch.
+The move to 1.0.0 is an explicit stability decision. See [the versioning policy](docs/VERSIONING.md).
 
-1. If the screens changed, `tools/gen_screens.sh` (the manual's screenshots), committed before the tag. Write the
-   notes first, as a draft: `gh release create vX.Y --draft --title "CTL-1 X.Y" --notes-file NOTES.md` (the
-   workflow keeps a draft's notes; without one it makes a draft from the commits).
-2. Push the tag: `git tag vX.Y && git push origin vX.Y`. The workflow builds, tests, attests, checks the SHA-256 sums
-   and the signatures against the builder, the tag and the commit, then publishes the draft. A tag with a suffix
-   (`v1.1-beta`) is a prerelease. A published release is never rebuilt: a new build needs a new tag. A manual run
-   on a branch (Actions, Run workflow) builds and attests a development package, in the run's `packages` artifact.
-3. The site from that package: `gh release download vX.Y --pattern '*.fwsc' --dir app/build --clobber`, then
-   `tools/publish_pages.sh X.Y`: it builds the browser emulator and the site (landing page, installer, manual,
-   emulator) with `tools/make_pages.py` from `app/build/ctl-X.Y.fwsc`, and pushes it to the `gh-pages` branch, which
-   GitHub Pages serves at <https://charlesvestal.github.io/fm1-ctl/>. The manual comes from `docs/MANUAL.md` by
-   fm1-base's `tools/manual_html.py`, its panel drawing from `tools/gen_manual_figures.py`.
+`./build.sh --version` prints the current development identifier. Builds use the
+matching version tag plus Git distance/hash, or a development/hash fallback
+before that tag exists; uncommitted changes add `-dirty`. The same version is
+used for the splash, companion and build metadata. Every successful build emits
+an `<artifact>.version.json` sidecar with the commit, build ID and artifact SHA-256.
 
-To check a downloaded package yourself (GitHub CLI, signed in):
+For an explicitly requested release:
+
+1. Set `app/version.h` to the intended three-component version, run the relevant
+   tests and commit the source and documentation. Do not reuse a published version.
+2. Create an annotated tag, for example `git tag -a v0.1.0 -m 'XKontrol 0.1.0'`.
+   `./build.sh --release 0.1.0` requires a clean checkout and that exact tag at HEAD.
+   Bluetooth and USB-only packages are `ctl-0.1.0.fwsc` and `ctl-usb-0.1.0.fwsc`.
+3. Push that tag only when publication is intended. `.github/workflows/release.yml`
+   calls the shared [FM-1 builder](https://github.com/zvenson/fm1-build/tree/v1),
+   compiles both packages and RFM1, runs the test suite, signs build provenance,
+   verifies SHA-256/attestations, then publishes the draft. It includes the firmware
+   version sidecars. A manual workflow run produces development artifacts instead.
+
+The builder never creates tags, commits, pushes or installs a firmware. Its package
+identity retains the existing FM-1_6XXYYZZ encoding and currently limits each
+component to 0..99. Development firmware keeps the canonical `ctl.fwsc` name;
+release files include the version. Tests unavailable in a CI environment remain
+explicitly skipped by the test runner; local host/WASM success does not establish
+hardware compatibility.
+
+To verify a downloaded release with GitHub CLI:
 
 ```sh
-tag=vX.Y repo=charlesvestal/fm1-ctl
+tag=v0.1.0 repo=xavierboisnon/fm1-midi
 gh release download "$tag" --repo "$repo" --dir build/verify --pattern '*.fwsc'
 git fetch origin "refs/tags/$tag:refs/tags/$tag"
 gh attestation verify "build/verify/ctl-${tag#v}.fwsc" --repo "$repo" \
@@ -141,18 +149,15 @@ gh attestation verify "build/verify/ctl-${tag#v}.fwsc" --repo "$repo" \
   --source-ref "refs/tags/$tag" --source-digest "$(git rev-parse "$tag^{commit}")"
 ```
 
-The same checks `ctl-usb-X.Y.fwsc` and the `-app.bin`s. `SHA256SUMS` comes with the downloads; a checksum alone
-proves nothing about where a package was built.
-
-A local release build (`./build.sh --release X.Y`, package `app/build/ctl-X.Y.fwsc`; with `--no-ble`,
-`app/build/ctl-usb-X.Y.fwsc`; both have the identity FM-1_6XXYYZZ, which the installer checks) is still how to try one
-on the FM-1 before tagging.
+A checksum alone does not establish package provenance. Creating or publishing a
+release does not authorize hardware installation; the device/package/hash approval
+rules in AGENTS.md still apply.
 
 ## FM1 MIDI fork: local validated tool paths
 
 The fork's React editor and emulator instructions are in [docs/EDITOR.md](docs/EDITOR.md).
 The pinned SDK/toolchain downloaded with explicit approval are under `base/.toolchain/` (ignored).
-The unchanged root wrapper defaults to home-directory paths, so set both paths explicitly:
+The root wrapper defaults to home-directory paths, so set both paths explicitly:
 
 ```sh
 AC79_SDK="$PWD/base/.toolchain/ac79-sdk" \
