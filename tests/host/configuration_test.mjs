@@ -30,6 +30,20 @@ next.modes.bindings[7][0]={name:"Bus",ramp:1234,acceleration:2,ignoreFeedback:1,
 next.modes.bindings[7][48]={name:"Drums",ramp:0,acceleration:0,ignoreFeedback:0,kind:5,channel:2,number:60,on:100,off:0,toggle:1,led:3};
 const bytes=encode(next);await c.write(0,bytes);assert.deepEqual(decode(await c.read(0)),next); // C/JS cross-language golden vector
 await c.write(4,bytes);assert.equal((await c.files())[4].size,WIRE_SIZE);assert.deepEqual(decode(await c.read(4)),next);
+// Mode turns postpone autosave, including after the four-second quiet deadline.
+const activity=defaults();activity.modes.enabled=1;
+for(let k=0;k<7;k++)Object.assign(activity.modes.bindings[0][k],{kind:2,number:20+k,acceleration:1});
+for(const role of [3,4,5,6,0,1,2]) {
+    await c.write(0,encode(activity));
+    assert.equal(ex.web_control_dirty(),0);
+    ex.web_enc(role,1);run(20);
+    assert.equal(ex.web_control_dirty(),0,"runtime mode values must not dirty configuration");
+    // Make an unrelated persistent edit, then keep turning for over eight seconds.
+    ex.web_control_configure(0,0,90,1);
+    assert.equal(ex.web_control_dirty(),1);
+    for(let n=0;n<10;n++){ex.web_enc(role,n%2?1:-1);run(330);assert.equal(ex.web_control_dirty(),1,"no autosave during mode encoder activity");}
+    run(1700);assert.equal(ex.web_control_dirty(),0,"autosave resumes after resting");
+}
 // LCD regression: use the effective mode format, even when the classic bank disagrees.
 const visual=defaults();visual.encoders[0].mode=1; // classic relative, overlay absolute
 visual.modes.enabled=1;

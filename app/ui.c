@@ -908,6 +908,18 @@ static void knob_set(int k, int v)
 #else
 #define accel_off 0
 #endif
+/* Mode values are runtime-only; turns still postpone flash autosave. */
+static int mode_encoder_turn(int control, int delta)
+{
+    if (!delta || ui.view != V_PLAY || !modes_turn_exact(control, delta, accel_off))
+        return 0;
+    ui.act_t = plat_ms();
+    if (control < 4) {
+        ui.touched = (int8_t)control;
+        ui.touch_until = ui.act_t + 1200u;
+    }
+    return 1;
+}
 static int32_t accel(int role, int32_t s, int range)
 {
     uint32_t now = plat_ms(), dt = now - ui.enc_t[role], a = (uint32_t)(s < 0 ? -s : s), m;
@@ -1306,7 +1318,7 @@ static void input(void)
 #else
     master_pot();
     e = plat_enc(EN_SELECT);
-    if (e && ui.view == V_PLAY && modes_turn_exact(4, e, accel_off)) e = 0;
+    if (mode_encoder_turn(4, e)) e = 0;
 #endif
     if (e != 0) {                        /* the page's pages, as X0X (the dots on the knob row) */
         int d = e > 0 ? 1 : -1;
@@ -1345,15 +1357,15 @@ static void input(void)
         }
     }
 #else
-    if ((e = plat_enc(EN_ALGO)) != 0 && !(ui.view == V_PLAY && modes_turn_exact(5, e, accel_off)))
+    if ((e = plat_enc(EN_ALGO)) != 0 && !(mode_encoder_turn(5, e)))
         channel_to(proj.chan + e);
-    if ((e = plat_enc(EN_PRESET)) != 0 && !(ui.view == V_PLAY && modes_turn_exact(6, e, accel_off)))
+    if ((e = plat_enc(EN_PRESET)) != 0 && !(mode_encoder_turn(6, e)))
         program_step(e);
 #endif
     for (i = 0; i < 4; i++)
         if ((e = plat_enc(EN_K1 + (int)i)) != 0) {
             int k, lo, hi;
-            if (ui.view == V_PLAY && modes_turn_exact((int)i, e, accel_off)) { mark_dirty(); continue; }
+            if (mode_encoder_turn((int)i, e)) continue;
 #if PLAT_SMK37
             smk.knob_page = 0;
 #endif

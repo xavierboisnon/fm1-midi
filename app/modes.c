@@ -118,7 +118,9 @@ int modes_switch(int id, int down)
             if (mode_holds[h].behavior == 2 && plat_ms()-mode_holds[h].pressed < threshold) {
                 mode_overlay(mode_base, mode_holds[h].mode); mode_base_active = mode_holds[h].mode;
             }
-            memmove(&mode_holds[h], &mode_holds[h+1], (mode_hold_count-h-1)*sizeof mode_holds[0]);
+            /* Overlapping shift; the embedded runtime does not provide memmove. */
+            for (int j = h; j + 1 < mode_hold_count; j++)
+                mode_holds[j] = mode_holds[j + 1];
             mode_hold_count--; break;
         }
     }

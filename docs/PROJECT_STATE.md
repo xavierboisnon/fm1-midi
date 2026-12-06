@@ -18,6 +18,28 @@ Une release exige trois composantes 0–99, correspondance avec `app/version.h`,
 
 **Prochaine étape :** recharger l’émulateur sans cache et poursuivre les essais en 0.1.0-dev. Une prochaine release numérotée ou un passage à 1.0.0 reste une décision explicite ; les changements en cours doivent être commités avant un éventuel tag. Pour reprendre : `PYTHON=.venv/bin/python sh build.sh --version`, puis les commandes de build/test en bas de ce document. Le splash est capturé par le host mais effacé pendant `boot()` avant le premier rendu visible du navigateur ; ne pas interpréter son absence à l’écran de l’émulateur comme un échec du versionnage.
 
+## Corrections réunies pour 0.1.2 — 2026-12-06 [C/T]
+
+À la demande de l’utilisateur, reprise de la publication après correction du blocage CI. app/modes.c remplace l’appel au memmove absent du runtime embarqué par un décalage explicite des structures, dans le sens compatible avec leur chevauchement. Les scénarios de modes couvrent le retrait hors ordre et le dernier maintien. La CI défaillante compilait d’abord USB-only ; les installations locales précédentes utilisaient BLE : leur succès ne validait pas cette variante USB-only.
+
+Correctif autosave des encodeurs de modes inclus ; test de non-régression WASM pour les sept rôles. Suite applicative complète 37 groupes réussie après les deux corrections, app/build/release-fix-tests.log. Préparation prévue en 0.1.2, sans déplacement du tag v0.1.1 en brouillon. FM-1 encore en 0.1.0, aucune nouvelle autorisation appareil/paquet/hash reçue.
+
+## Ralentissement et LEDs après quatre secondes dans un mode — 2026-12-06 [U/C/T]
+
+[U] Sur le FM-1 encore en 0.1.0, les encodeurs fonctionnent à l’activation du mode puis deviennent lents avec toutes les LEDs scintillantes après environ cinq secondes ; le défaut persiste jusqu’au changement de mode, qui accorde de nouveau quelques secondes normales.
+
+[C] Cause identifiée dans input() : le chemin des quatre encodeurs de mode appelait mark_dirty() puis continue, sautant ui.act_t. Dès AUTOSAVE_QUIET (4000 ms), chaque rotation rendait donc la configuration dirty sans signaler l’activité, autorisant project_save à chaque frame de rotation. Les valeurs de modes sont pourtant runtime-only. Les trois autres encodeurs de modes ne rafraîchissaient pas non plus ui.act_t. Correction : helper mode_encoder_turn commun aux sept rôles, activité et indication de touche rafraîchies, aucune mise en dirty pour une valeur temporaire. Pas de changement de format ni de réglage appareil.
+
+[T] Test WASM via protocole réel : les sept rôles ne salissent pas la configuration ; une modification persistante distincte reste dirty pendant plus de huit secondes de rotations, puis est sauvegardée après quatre secondes de repos. Test échouant contre ui.c précédent et réussi après restauration du correctif. Suite complète 37 groupes réussie, log app/build/mode-activity-tests.log ; builds host/web inclus. Le premier correctif de calcul par cran est distinct et ne suffit pas à résoudre ce cycle d’autosave. Aucun flash pour ce changement ; FM-1 toujours en 0.1.0. Publication encore bloquée par memmove côté build matériel, voir ci-dessous. Nouveaux changements non commités.
+
+## Publication 0.1.1 bloquée par la CI — 2026-12-06 [T]
+
+Correctif accélération commité avec autorisation : `86f4f9d`. Version-only commit `c743d6ef9a8bc96806635d7239d92e6505a54716`, version 0.1.1 ; tag annoté `v0.1.1` poussé uniquement sur origin (xavierboisnon/fm1-midi). Branche main locale en avance de deux commits, branche distante non poussée. Sept tests de versionnage rejoués avec succès ; suite 37 groupes précédente réutilisée pour le correctif inchangé.
+
+Aucun lancement automatique après le push du tag observé ; workflow déclenché explicitement sur le même tag, run `47667567040` : https://github.com/xavierboisnon/fm1-midi/actions/runs/47667567040. Préparation réussie, release v0.1.1 créée en brouillon ; build matériel en échec avant tests/signatures/publication : `undefined reference to memmove` dans modes_switch, app/modes.c:121, puis `relocation truncated to fit: R_PI32V2_LONG_JUMP_23M2` et `build: pi32v2/bin/ld failed`. Log conservé dans app/build/release-0.1.1-ci-failed.log (ignoré). Aucun paquet publié ni téléchargé, aucune nouvelle installation. USB observé avant préparation : FM-1_6000100 [running], port Felucca ; firmware installé reste XKontrol 0.1.0 BLE.
+
+Workflow arrêté conformément au skill release-flash sur échec CI, sans repli sur un build local. Prochaine correction nécessaire : remplacer le déplacement chevauchant de mode_holds par une copie compatible avec le runtime embarqué, valider les retraits de modes et les builds matériels USB/BLE, puis préparer une nouvelle release sans déplacer le tag v0.1.1 existant.
+
 ## Correctif accélération CTL — 2026-12-06 [C/T/U]
 
 [U] Après installation 0.1.0, l’utilisateur rapporte plusieurs tours nécessaires pour atteindre les extrêmes, contrairement au précédent firmware. [T] Lecture companion sans écriture de la configuration physique : encodeurs absolus, accélération rapide CTL, interpolation nulle ; modes activés, quatre premières affectations du mode initial en CC absolu rapide. Copie privée ignorée dans app/build/tests ; aucun réglage appareil modifié.

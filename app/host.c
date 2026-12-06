@@ -214,6 +214,7 @@ __attribute__((used, visibility("default"))) int web_control_bank(int bank)
     }
     return proj.bank;
 }
+__attribute__((used, visibility("default"))) int web_control_dirty(void) { return ui_dirty(); }
 __attribute__((used, visibility("default"))) int web_control_save(void)
 {
     int rc = project_save();
