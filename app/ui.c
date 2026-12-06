@@ -1802,6 +1802,16 @@ static void draw_seq(void)
     }
 }
 
+/* Pack the visible calibration key and raw sample together for drawing and invalidation. */
+static uint32_t touch_readout(void)
+{
+    for (uint32_t k=0;k<20;k++) {
+        uint16_t raw=touch_pressure_sample(k);
+        if (raw) return (k+1u)<<16 | raw;
+    }
+    return 0;
+}
+
 /* Setup's Touch page: what the keys sense, the last velocity and the pressure now */
 static void draw_touch(void)
 {
@@ -1826,24 +1836,28 @@ static void draw_touch(void)
     cv_text(10, 22, &FONT_XS, proj.touch ? "Velocity from the keys" : "Velocity fixed (Keys page)", K_DIM);
     put_s(put_s(t, "Aftertouch "), proj.at_mode == AT_POLY ? "per note" : proj.at_mode == AT_CHAN ? "for the channel" : "off");
     cv_text(10, 36, &FONT_XS, t, K_DIM);
-    cv_text(10, 60, &FONT_XS, "Velocity", K_DIM);
+    cv_text(10, 54, &FONT_XS, "Velocity", K_DIM);
     w = 150 * (int32_t)ui.last_vel / 127;
-    cv_round(76, 61, 150, 9, 3, K_LINE);
+    cv_round(76, 55, 150, 9, 3, K_LINE);
     if (w)
-        cv_round(76, 61, w < 6 ? 6 : w, 9, 3, K_HOT);
+        cv_round(76, 55, w < 6 ? 6 : w, 9, 3, K_HOT);
     for (k = 0; k < NKEYS; k++)
         if (at_sent[k] > top)
             top = at_sent[k];
-    cv_text(10, 78, &FONT_XS, "Pressure", K_DIM);
+    cv_text(10, 72, &FONT_XS, "Pressure", K_DIM);
     w = 150 * (int32_t)top / 127;
-    cv_round(76, 79, 150, 9, 3, K_LINE);
+    cv_round(76, 73, 150, 9, 3, K_LINE);
     if (w)
-        cv_round(76, 79, w < 6 ? 6 : w, 9, 3, K_COOL);
-    cv_text(10, 100, &FONT_XS, proj.pressure.mode==PRESSURE_STABLE ? "Stable pressure" : "Added pressure after attack", K_DIM);
-    for (k=0;k<20;k++) if (touch_pressure_sample(k)) {
-        char *end=put_u(put_s(t,"T"),k+1); end=put_s(end," ADC "); put_u(end,touch_pressure_sample(k));
-        cv_text(10,118,&FONT_XS,t,K_DIM); break;
+        cv_round(76, 73, w < 6 ? 6 : w, 9, 3, K_COOL);
+    cv_text(10, 88, &FONT_T, proj.pressure.mode==PRESSURE_STABLE ? "Stable pressure" : "Added pressure after attack", K_DIM);
+    uint32_t sample=touch_readout();
+    if (sample) {
+        char *end=put_u(put_s(t,"T"),sample>>16);
+        put_u(put_s(end," ADC "),sample&0xffffu);
+    } else {
+        put_s(t,"ADC: hold T2-T20");
     }
+    cv_text(10,103,&FONT_XS,t,K_TEXT);
 }
 
 static int bt_bars(int rssi) { return rssi > -60 ? 3 : rssi > -75 ? 2 : 1; }   /* a device's signal */
@@ -2000,6 +2014,7 @@ static void draw_main(void)
         for (k = 0; k < NKEYS; k++)
             top = at_sent[k] > top ? at_sent[k] : top;
         h = hash(hash(h, 1u | ui.last_vel << 8 | top << 16), (uint32_t)touch_live | proj.touch << 1 | proj.at_mode << 2);
+        h = hash(hash(h,touch_readout()),proj.pressure.mode);
     } else if (ui.view == V_SETUP) {
         h = hash(hash(h, (uint32_t)proj.ble_off), plat_midi_count(PORT_BLE, 0) ^ plat_midi_count(PORT_BLE, 1) << 16);
         h = hash(hash(h, plat_midi_count(PORT_USB, 0) ^ plat_midi_count(PORT_USB, 1) << 16),

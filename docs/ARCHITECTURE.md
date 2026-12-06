@@ -1,6 +1,6 @@
 # Architecture FM1 MIDI
 
-Référence : base `98c9b40` et prototype local de pression stable non commité, vérifications du 2026-12-06. **[C]** source vérifiée ; **[T]** test observé ; **[F]** fichier utilisateur inspecté ; **[U]** information utilisateur ; **[H]** hypothèse non validée ; **[P]** proposition. État courant : [PROJECT_STATE.md](PROJECT_STATE.md) ; choix : [DECISIONS.md](DECISIONS.md).
+Référence : release locale `271928a` (0.3.0), base locale `2313e0e`, vérifications du 2026-12-06. **[C]** source vérifiée ; **[T]** test observé ; **[F]** fichier utilisateur inspecté ; **[U]** information utilisateur ; **[H]** hypothèse non validée ; **[P]** proposition. État courant : [PROJECT_STATE.md](PROJECT_STATE.md) ; choix : [DECISIONS.md](DECISIONS.md).
 
 ## Entrées et modules [C]
 
@@ -53,7 +53,7 @@ Les candidats et buffers de codec sont placés dans `PLAT_POOL` pour éviter de 
 
 ## Pression stable : prototype [C/T]
 
-`base/lib/touch.h/c` ajoute uniquement `touch_pressure_sample(key)`, un accès au dernier ADC piloté d’une touche analogique assise, zéro si absente/levée. Aucun changement de scan, de calcul de vélocité ni d’aftertouch historique dans base. Ces deux fichiers du sous-module sont modifiés localement, non commités ; il faudra conserver ces modifications avec l’application avant une future release.
+`base/lib/touch.h/c` ajoute uniquement `touch_pressure_sample(key)`, un accès au dernier ADC piloté d’une touche analogique assise, zéro si absente/levée. Aucun changement de scan, de calcul de vélocité ni d’aftertouch historique dans base. Ces deux fichiers sont commités localement dans `2313e0e`, épinglé par la release locale0.3.0 ; aucun push de ce commit.
 
 `app/pressure.c`, inclus avant project.c, possède validation/défauts et runtime. Le projet ajoute `pressure_config_t` : mode/seuil/sensibilité/courbe u8, lissage u16 LE, 27 paires léger/ferme u16 LE ; suffixe filaire de 114 octets. FMPA/v10 est migré en réinitialisant tout le suffixe après lecture, dont les deux anciens octets de padding FM-1 qui chevauchent les nouveaux premiers champs. Tous les anciens imports initialisent la mesure stable par défaut. Les références sont indépendantes des bornes de vélocité et de la calibration matérielle stockée.
 

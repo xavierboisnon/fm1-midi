@@ -65,6 +65,7 @@ if command -v emcc >/dev/null 2>&1; then
     run emu-page node tests/host/emu_page_test.mjs $B/emu
     run configuration-sysex node tests/host/configuration_test.mjs $B/emu/app.wasm
     run expression-ui node tests/host/expression_test.mjs $B/emu/app.wasm
+    run touch-display node tests/host/touch_display_test.mjs $B/emu/app.wasm
     run instruments-ui node tests/host/instruments_test.mjs $B/emu/app.wasm
 else
     echo "  skip emu (no emcc)"
