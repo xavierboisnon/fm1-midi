@@ -621,6 +621,10 @@ static int knob_get(int k)
     if (k >= K_EXTRA_CC0 && k <= K_EXTRA_CC3)
         return proj.smk.cc[proj.bank][k - K_EXTRA_CC0];
 #endif
+    if (k >= K_VAL0 && k <= K_VAL3) {
+        const mode_binding_t *b = modes_binding(k-K_VAL0);
+        if (b && b->kind != MAP_LEGACY) return modes_value(k-K_VAL0);
+    }
     if (k <= K_VAL3)
         return proj.val[proj.bank][k - K_VAL0];
     if (k <= K_CC3)
@@ -691,6 +695,14 @@ static void knob_name(int k, char *b)
                                     "Steps", "Hits", "Rotate", "Note", "Clock", "Seq ch", "MASTER", "Glow",
                                     "Tempo", "Sound", "MIDI in", "Velocity", "Curve", "Aftertouch", "AT sens", "Device",
                                     "Bluetooth"};
+    if (k >= K_VAL0 && k <= K_VAL3) {
+        const mode_binding_t *m = modes_binding(k-K_VAL0);
+        if (m && m->kind != MAP_LEGACY) {
+            if (*modes_name(k-K_VAL0)) put_s(b,modes_name(k-K_VAL0));
+            else if (m->kind == MAP_DISABLED) put_s(b, "Off"); else put_u(put_s(b, "CC "), m->number);
+            return;
+        }
+    }
     if (k <= K_VAL3) {
         const char *name = proj.controls[proj.bank][k - K_VAL0].name;
         if (*name)
@@ -711,10 +723,28 @@ static void knob_name(int k, char *b)
     else
         b[0] = 0;
 }
+/* Text and arc must agree on the effective assignment, including mode overlays. */
+static int knob_control_mode(int k)
+{
+    if (k < K_VAL0 || k > K_VAL3) return CONTROL_ABSOLUTE;
+    const mode_binding_t *m = modes_binding(k-K_VAL0);
+    if (m && m->kind != MAP_LEGACY)
+        return m->kind >= MAP_CC && m->kind <= MAP_REL_TWOS ? m->kind-MAP_CC : CONTROL_ABSOLUTE;
+    return proj.control_modes[proj.bank][k-K_VAL0];
+}
 static void knob_text(int k, char *b)
 {
     int v = knob_get(k);
-    if (k >= K_VAL0 && k <= K_VAL3 && proj.control_modes[proj.bank][k - K_VAL0] != CONTROL_ABSOLUTE) {
+    if (k >= K_VAL0 && k <= K_VAL3) {
+        const mode_binding_t *m = modes_binding(k-K_VAL0);
+        if (m && m->kind != MAP_LEGACY) {
+            if (m->kind == MAP_DISABLED) put_s(b, "Off");
+            else if (m->kind != MAP_CC) put_s(b, "Rel");
+            else put_u(b, (uint32_t)v);
+            return;
+        }
+    }
+    if (knob_control_mode(k) != CONTROL_ABSOLUTE) {
         int delta = control_last_delta(proj.bank, k - K_VAL0);
         if (delta)
             put_u(put_s(b, delta > 0 ? "+" : "-"), (uint32_t)(delta < 0 ? -delta : delta));
@@ -1045,11 +1075,11 @@ static void master_pot(void)
 {
     int32_t raw = (int32_t)plat_master(), v;
     ui.master_raw += (raw - ui.master_raw) / 4;
-    if (!proj.master_cc)                 /* 0: the synth's volume (main_fm1.c) */
-        return;
     v = ui.master_raw * 127 / 4000;
     if (v > 127)
         v = 127;
+    if (modes_master(clamp(v, 0, 127))) return;
+    if (!proj.master_cc) return;
     if (ui.master_sent < 0 || (v != ui.master_sent && (v - ui.master_sent > 1 || ui.master_sent - v > 1 ||
                                                        v == 0 || v == 127))) {
         ui.master_sent = (int16_t)v;
@@ -1264,6 +1294,7 @@ static void input(void)
 #else
     master_pot();
     e = plat_enc(EN_SELECT);
+    if (e && ui.view == V_PLAY && modes_turn_exact(4, e, accel_off)) e = 0;
 #endif
     if (e != 0) {                        /* the page's pages, as X0X (the dots on the knob row) */
         int d = e > 0 ? 1 : -1;
@@ -1302,14 +1333,15 @@ static void input(void)
         }
     }
 #else
-    if ((e = plat_enc(EN_ALGO)) != 0)
+    if ((e = plat_enc(EN_ALGO)) != 0 && !(ui.view == V_PLAY && modes_turn_exact(5, e, accel_off)))
         channel_to(proj.chan + e);
-    if ((e = plat_enc(EN_PRESET)) != 0)
+    if ((e = plat_enc(EN_PRESET)) != 0 && !(ui.view == V_PLAY && modes_turn_exact(6, e, accel_off)))
         program_step(e);
 #endif
     for (i = 0; i < 4; i++)
         if ((e = plat_enc(EN_K1 + (int)i)) != 0) {
             int k, lo, hi;
+            if (ui.view == V_PLAY && modes_turn_exact((int)i, e, accel_off)) { mark_dirty(); continue; }
 #if PLAT_SMK37
             smk.knob_page = 0;
 #endif
@@ -1515,6 +1547,7 @@ static void draw_header(void)
                                                            (uint32_t)bc << 4 | ui.playing << 5 | proj.arp_on << 6 |
                                                            (uint32_t)beat << 7 | proj.bank << 8),
                       proj.chan | (uint32_t)proj.tempo << 8 | (uint32_t)proj.clock << 16);
+    h = hash(h, (uint32_t)modes_current() | (uint32_t)proj.modes.enabled << 8);
     if (msg)
         h = hash(hash_s(hash_s(h, ui.msg[0]), ui.msg[1]), ui.msg_until);
     if (bs == BLE_STARTING)
@@ -1534,7 +1567,7 @@ static void draw_header(void)
     }
     x = cv_text(4, vc(&FONT_B, 1, 17), &FONT_B, VIEW_NAME[ui.view], K_TEXT) + 6;
     if (ui.view == V_PLAY) {                     /* the knob bank, in a chip */
-        char b[2] = {(char)('A' + proj.bank), 0};
+        char b[2] = {(char)(proj.modes.enabled ? '1'+modes_current() : 'A'+proj.bank), 0};
         int32_t w = text_w(&FONT_B, b) + 10;
         cv_round(x, 1, w, 17, 4, K_COOL);
         cv_text(x + 5, vc(&FONT_B, 1, 17), &FONT_B, b, K_TEXT);
@@ -2063,6 +2096,8 @@ static void draw_knobs(void)
         h = hash(hash(h, (uint32_t)knob_get(view_knob((int)i))), proj.cc[proj.bank][i]);
         h = hash_s(hash(h, proj.controls[proj.bank][i].channel), proj.controls[proj.bank][i].name);
         h = hash(h, proj.control_modes[proj.bank][i]);
+        const mode_binding_t *m = modes_binding((int)i);
+        if (m) h = hash_s(hash(h, m->kind | (uint32_t)m->number << 8 | (uint32_t)m->channel << 16),modes_name((int)i));
         h = hash(h, (uint32_t)control_last_delta(proj.bank, (int)i));
     }
     h = hash(hash(h, (uint32_t)now_touch), (uint32_t)plat_ble_state() | proj.scale << 4);
@@ -2116,7 +2151,7 @@ static void draw_knobs(void)
             for (q = 0; q < n; q++)
                 cv_round(cx - w0 / 2 + q * (pw + gap), 33, pw, 9, 2, q == v - lo ? (hot ? K_HOT : K_COOL) : K_LINE);
         } else {
-            if (k >= K_VAL0 && k <= K_VAL3 && proj.control_modes[proj.bank][k - K_VAL0] != CONTROL_ABSOLUTE)
+            if (knob_control_mode(k) != CONTROL_ABSOLUTE)
                 v = 64;                /* relative mode has no local absolute position */
             arc(cx, 38, 12, hi > lo ? (float)(v - lo) / (float)(hi - lo) : 0.0f, K_LINE, hot ? K_HOT : K_COOL);
         }
@@ -2271,13 +2306,22 @@ static void sp_knob(int k)                       /* a knob's readout: its name, 
         return;
     }
 #endif
+    if (k >= K_VAL0 && k <= K_VAL3) {
+        const mode_binding_t *m = modes_binding(k-K_VAL0);
+        if (m && m->kind != MAP_LEGACY) {
+            if (*modes_name(k-K_VAL0)) { sp_cat(modes_name(k-K_VAL0)); sp_cat(", "); }
+            if (m->kind == MAP_DISABLED) sp_cat("Off");
+            else { sp_cc(m->number); sp_cat(m->kind == MAP_CC ? " value " : " relative "); if (m->kind == MAP_CC) sp_num((uint32_t)v); }
+            return;
+        }
+    }
     if (k <= K_VAL3) {
         const control_config_t *c = &proj.controls[proj.bank][k - K_VAL0];
         if (c->name[0]) {
             sp_cat(c->name);
             sp_cat(", ");
         }
-        int mode = proj.control_modes[proj.bank][k - K_VAL0];
+        int mode = knob_control_mode(k);
         if (mode != CONTROL_ABSOLUTE) {
             sp_cc(proj.cc[proj.bank][k - K_VAL0]);
             sp_cat(mode == CONTROL_REL_OFFSET ? ", relative offset 64" : ", relative two's complement");

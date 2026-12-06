@@ -57,8 +57,11 @@ int configuration_busy(void) { return !!(test_buttons | test_keys); }
 void ui_configuration_loaded(void) { }
 #include "project.c"
 #include "controls.c"
+#include "modes.c"
 #include "advanced.c"
 #include "configuration.c"
+
+#include "modes_checks.h"
 
 static void advanced_tests(void)
 {
@@ -121,7 +124,7 @@ static void advanced_tests(void)
     advanced_poll(); /* the platform counter changes on a new USB connection, not on disconnect */
     /* Format 4 migration, invalid candidates, failed storage, and full file transfers are atomic. */
     project_defaults();proj.format=4;plat_store_save(OBJ_PROJ,&proj,offsetof(project_t,advanced));
-    assert(project_load()==0 && proj.format==5 && advanced_valid(&proj.advanced));advanced_reset();
+    assert(project_load()==0 && proj.format==PROJ_FORMAT && advanced_valid(&proj.advanced));advanced_reset();
     uint8_t wire[CONFIG_WIRE_SIZE];assert(configuration_encode(wire,sizeof wire)==CONFIG_WIRE_SIZE);
     project_t before=proj;wire[4]=4;assert(configuration_import(wire,sizeof wire)==-1 && !memcmp(&before,&proj,sizeof proj));wire[4]=2;
     store_failure=1;assert(configuration_import(wire,sizeof wire)==-2 && !memcmp(&before,&proj,sizeof proj));store_failure=0;
@@ -142,7 +145,7 @@ static void advanced_tests(void)
 int main(void)
 {
     project_t before;
-    assert(sizeof(project_t) <= PLAT_STORE_MAX);
+    assert(sizeof(project_t) > PLAT_STORE_MAX); /* encoded envelope is bounded instead */
     assert(project_load() == -1 && proj.cc[0][0] == 74);
     assert(control_configure(0, 0, 20, 2, "Voice") == 0);
     assert(control_configure(1, 0, 20, 3, "FX") == 0);
@@ -277,6 +280,7 @@ int main(void)
     assert(proj.val[0][0] == before.val[0][0] && proj.sound == before.sound && sends == old_sends);
     assert(project_load() == 0 && proj.bank == 2 && proj.cc[3][3] == 35);
     advanced_tests();
+    modes_tests();
     puts("controls: configuration, channels, feedback, persistence, migration and atomic import passed");
     return 0;
 }

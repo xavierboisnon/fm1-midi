@@ -12,15 +12,44 @@ const run=(n=10)=>{for(let i=0;i<n;i++)ex.web_render(128);};run();
 const input=new EventTarget();
 const output={send(bytes){assert(bytes.length<=642);new Uint8Array(mem.buffer,ex.web_sx_in_buf(),bytes.length).set(bytes);ex.web_sx_in(bytes.length);run();const length=ex.web_sx_out_len();const data=new Uint8Array(mem.buffer,ex.web_sx_out_buf(),length).slice();ex.web_sx_out_clear();let start=0;for(let i=0;i<data.length;i++)if(data[i]===247){const event=new Event("midimessage");event.data=data.slice(start,i+1);input.dispatchEvent(event);start=i+1;}}};
 const c=new Companion(input,output,{timeout:100,tries:1});
-const hello=await c.hello();assert.equal(hello.extras.schema,"configuration/2");assert.equal(hello.files,5);
+const hello=await c.hello();assert.equal(hello.extras.schema,"configuration/4");assert.equal(hello.files,5);
 const files=await c.files();assert.equal(files[0].size,WIRE_SIZE);assert.equal(files[4].size,0);
 const original=await c.read(0);const initial=decode(original);initial.name="Mon FM1";assert.deepEqual(initial,defaults());
 const next=defaults();next.name="Loopy";next.bank=2;
 Object.assign(next.encoders[8],{name:"FXbus",cc:91,channel:4,mode:2,ramp:1234,acceleration:2,ignoreFeedback:1});
 Object.assign(next.switches[82],{type:2,channel:2,number:60,on:100,toggle:1,led:3,name:"Loop"});
 next.macros[0]={name:"Record",steps:[{delay:10,type:0,channel:16,number:119,value:127}]};
+next.modes.enabled=1;next.modes.startup=7;next.modes.hold=450;next.modes.names[7]="Loopy 8";
+next.modes.selectors[26]={mode:8,behavior:2};
+next.modes.bindings[7][0]={name:"Bus",ramp:1234,acceleration:2,ignoreFeedback:1,kind:4,channel:16,number:119,on:0,off:0,toggle:0,led:0};
+next.modes.bindings[7][48]={name:"Drums",ramp:0,acceleration:0,ignoreFeedback:0,kind:5,channel:2,number:60,on:100,off:0,toggle:1,led:3};
 const bytes=encode(next);await c.write(0,bytes);assert.deepEqual(decode(await c.read(0)),next); // C/JS cross-language golden vector
 await c.write(4,bytes);assert.equal((await c.files())[4].size,WIRE_SIZE);assert.deepEqual(decode(await c.read(4)),next);
+// LCD regression: use the effective mode format, even when the classic bank disagrees.
+const visual=defaults();visual.encoders[0].mode=1; // classic relative, overlay absolute
+visual.modes.enabled=1;
+for(let k=0;k<3;k++)Object.assign(visual.modes.bindings[0][k],{kind:k===2?3:2,number:20+k,channel:1,acceleration:1});
+await c.write(0,encode(visual));
+const feedback=value=>{for(let k=0;k<3;k++)ex.web_midi_in(0,(0xB|0xB0<<8|(20+k)<<16|value<<24)>>>0);run(40);};
+const ring=k=>{
+    const fb=new Uint16Array(mem.buffer,ex.web_fb(),240*240),pixels=[];
+    for(let y=182;y<=210;y++)for(let x=16+k*60;x<=44+k*60;x++)pixels.push(fb[y*240+x]);
+    return pixels;
+};
+feedback(0);const low=[ring(0),ring(1),ring(2)];
+feedback(127);const high=[ring(0),ring(1),ring(2)];
+assert.notDeepEqual(low[0],high[0],"absolute overlay on relative bank must move knob 1 LCD ring");
+assert.notDeepEqual(low[1],high[1],"absolute knob 2 LCD ring must move");
+assert.deepEqual(low[2],high[2],"relative overlay on absolute bank must keep LCD ring centered");
+visual.modes.bindings[0][2].kind=4;await c.write(0,encode(visual));
+feedback(0);const twosLow=ring(2);feedback(127);assert.deepEqual(twosLow,ring(2),"two's complement overlay stays centered");
+visual.modes.bindings[0][0].kind=1;visual.modes.bindings[0][1].kind=0;
+await c.write(0,encode(visual));
+const classicFeedback=value=>{for(let k=0;k<2;k++)ex.web_midi_in(0,(0xB|0xB0<<8|visual.encoders[k].cc<<16|value<<24)>>>0);run(40);};
+classicFeedback(0);const classicLow=[ring(0),ring(1)];classicFeedback(127);
+assert.deepEqual(classicLow[0],ring(0),"classic relative fallback stays centered");
+assert.notDeepEqual(classicLow[1],ring(1),"unmapped classic absolute fallback moves");
+await c.write(0,bytes);
 // Wrong schema / invalid last mapping / held controls leave current settings intact.
 const invalid=bytes.slice();invalid[4+193+163*16]=255;
 await assert.rejects(c.write(0,invalid));assert.deepEqual(await c.read(0),bytes);

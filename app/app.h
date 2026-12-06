@@ -25,7 +25,7 @@ enum { OBJ_PROJ, OBJ_PANEL, OBJ_BLE, OBJ_PROFILE0, OBJ_PROFILE1, OBJ_PROFILE2, O
 void ctl_send(uint32_t pkt, uint32_t to);   /* to: TO_USB | TO_BLE (and TO_SYNTH, TO_NOSYNTH); main loop or the tick.
                                           * Ctl's own notes (to USB or BLE) also play the synth */
 #define PROJ_MAGIC 0x4C544331u           /* "CTL1" */
-#define PROJ_FORMAT 5u                   /* 5: switches, macros, encoder options; reads formats 2..4 */
+#define PROJ_FORMAT 7u                   /* 7: full mode settings; reads formats 2..6 */
 enum { CONTROL_ABSOLUTE, CONTROL_REL_OFFSET, CONTROL_REL_TWOS, CONTROL_NMODES };
 #define CONTROL_NAME_MAX 8
 #define CONTROL_PROFILE_BYTES (1 + NBANKS * NKNOBS * (3 + CONTROL_NAME_MAX + 1))
@@ -53,6 +53,26 @@ typedef struct {
     macro_config_t macros[NMACROS];
     char name[17];
 } advanced_config_t;
+/* Eight overlays; kind 0 preserves the previous assignment, kind 1 uses CTL. */
+#define NCONTROL_MODES 8
+#define MODE_CONTROLS 8
+#define MODE_INPUTS (MODE_CONTROLS + NSWITCHES)
+enum { MAP_KEEP, MAP_LEGACY, MAP_CC, MAP_REL_OFFSET, MAP_REL_TWOS, MAP_NOTE, MAP_PC, MAP_MACRO, MAP_PROFILE, MAP_DISABLED, MAP_BANK, MAP_NTYPES };
+typedef struct { uint8_t kind, channel, number, on, off, toggle, led; } mode_binding_t;
+typedef struct { uint8_t mode, behavior; } mode_selector_t; /* mode 0 disabled, 1..8; latch/hold/hybrid */
+typedef struct {
+    uint8_t enabled, startup;
+    uint16_t hold_ms;
+    char names[NCONTROL_MODES][9];
+    mode_selector_t selectors[NSWITCHES];
+    mode_binding_t bindings[NCONTROL_MODES][MODE_INPUTS];
+} modes_config_t;
+typedef struct {
+    char names[NCONTROL_MODES][MODE_INPUTS][9];
+    encoder_options_t encoders[NCONTROL_MODES][MODE_CONTROLS];
+} mode_details_t;
+#define MODE_DETAILS_WIRE_SIZE (8 * MODE_INPUTS * 9 + 8 * MODE_CONTROLS * 4)
+#define MODES_WIRE_SIZE (4 + 8 * 9 + NSWITCHES * 2 + 8 * MODE_INPUTS * 7)
 #define NKNOBS 4
 #define NBANKS 4
 #define NTRACKS 4
@@ -106,6 +126,8 @@ typedef struct {
     control_config_t controls[NBANKS][NKNOBS]; /* appended: preserve the format-2 layout above */
     uint8_t control_modes[NBANKS][NKNOBS];    /* appended: preserve the format-3 metadata layout */
     advanced_config_t advanced;
+    modes_config_t modes;
+    mode_details_t mode_details;
 } project_t;
 
 extern project_t proj;
@@ -147,7 +169,9 @@ int profile_load(int slot);
 int profile_present(int slot);
 int configuration_busy(void);
 void ui_configuration_loaded(void);
-#define CONFIG_WIRE_SIZE (4 + CONTROL_PROFILE_BYTES + 4 * NSWITCHES * 16 + 16 * 4 + NMACROS * 58 + 17)
+#define CONFIG_V2_SIZE (4 + CONTROL_PROFILE_BYTES + 4 * NSWITCHES * 16 + 16 * 4 + NMACROS * 58 + 17)
+#define CONFIG_V3_SIZE (CONFIG_V2_SIZE + MODES_WIRE_SIZE)
+#define CONFIG_WIRE_SIZE (CONFIG_V3_SIZE + MODE_DETAILS_WIRE_SIZE)
 int configuration_apply(const project_t *next);
 void advanced_cancel_control(int bank, int knob);
 int configuration_encode(uint8_t *dst, uint32_t len);
@@ -155,7 +179,7 @@ int configuration_import(const uint8_t *src, uint32_t len);
 #define APP_FILES
 #define APP_FILE_COUNT
 uint32_t app_file_count(void);
-#define APP_COMPANION_EXTRAS "editor=fm1-midi/2;schema=configuration/2"
+#define APP_COMPANION_EXTRAS "editor=fm1-midi/4;schema=configuration/4"
 int app_file(uint32_t i, plat_file_info_t *f);
 int app_file_read(uint32_t i, uint32_t off, uint8_t *dst, uint32_t n);
 int app_file_begin(uint32_t i, uint32_t size);
@@ -164,6 +188,26 @@ int app_file_commit(uint32_t i, uint32_t size, uint32_t crc);
 int app_file_delete(uint32_t i);
 int app_file_busy(void);
 
+int project_store_save(uint32_t obj, const project_t *p);
+int project_store_load(uint32_t obj, project_t *p);
+int modes_valid(const modes_config_t *m);
+void modes_reset(void);
+void modes_panic(void);
+int modes_switch(int id, int down);
+int modes_selector(int id);
+int modes_switch_binding(int id, switch_binding_t *b);
+const mode_binding_t *modes_binding(int input);
+int modes_value(int input);
+const char *modes_name(int input);
+int mode_details_valid(const mode_details_t *d);
+void modes_poll(void);
+int modes_turn_exact(int control, int delta, int exact);
+int modes_turn(int control, int delta);
+int modes_master(int value);
+int modes_master_override(void);
+void modes_feedback(int channel, int type, int number, int value);
+void modes_lights(uint32_t *buttons, uint32_t *keys, uint32_t *db, uint32_t *dk);
+int modes_current(void);
 /* the engine (engine.c): engine_tick from the platform's 1 kHz timer (an interrupt on the device), the
  * rest from the main loop */
 void engine_tick(void);
@@ -194,7 +238,7 @@ void app_say(const char *a, const char *b);
 #if PLAT_SMK37
 #define APP_GAIN(m) 4096u                /* K5 is a CC encoder; the synth's CC 7 controls volume */
 #else
-#define APP_GAIN(m) (proj.master_cc ? 4096u : (m) * (m) >> 12)   /* MASTER sends a controller: full; else the volume */
+#define APP_GAIN(m) ((proj.master_cc || modes_master_override()) ? 4096u : (m) * (m) >> 12)   /* MASTER sends a controller: full; else the volume */
 #endif
 #define APP_BLE_AT_BOOT (!proj.ble_off)  /* Bluetooth at power-on: as the player left it */
 #define APP_TICK                         /* the clock, arpeggiator and sequencer (engine_tick) */

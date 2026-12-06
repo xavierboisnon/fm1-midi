@@ -138,7 +138,8 @@ int control_feedback(int channel, int cc, int value)
  * staged project before activation. A failed transfer/save leaves the active configuration intact. */
 int controls_import(const uint8_t *bytes, uint32_t len)
 {
-    project_t next = proj;
+    static project_t next PLAT_POOL;
+    next = proj;
     if (!bytes || len != CONTROL_PROFILE_BYTES || bytes[0] >= NBANKS)
         return -1;
     next.bank = bytes[0];

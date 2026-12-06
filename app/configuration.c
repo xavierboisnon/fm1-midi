@@ -20,7 +20,7 @@ static uint16_t config_get16(const uint8_t **p) { uint16_t v = (*p)[0] | (uint16
 static void configuration_pack(const project_t *project, uint8_t *dst)
 {
     uint8_t *p = dst;
-    memcpy(p, "FMC2", 4); p += 4;
+    memcpy(p, "FMC4", 4); p += 4;
     *p++ = project->bank;
     for (int b = 0; b < 4; b++) for (int k = 0; k < 4; k++) {
         *p++ = project->cc[b][k]; *p++ = project->controls[b][k].channel; *p++ = project->control_modes[b][k];
@@ -43,7 +43,20 @@ static void configuration_pack(const project_t *project, uint8_t *dst)
             config_put16(&p, s->delay_ms); *p++ = s->type; *p++ = s->channel; *p++ = s->number; *p++ = s->value;
         }
     }
-    memcpy(p, project->advanced.name, 17);
+    memcpy(p, project->advanced.name, 17); p += 17;
+    const modes_config_t *m = &project->modes;
+    *p++ = m->enabled; *p++ = m->startup; config_put16(&p, m->hold_ms);
+    memcpy(p, m->names, sizeof m->names); p += sizeof m->names;
+    for (int i = 0; i < NSWITCHES; i++) { *p++ = m->selectors[i].mode; *p++ = m->selectors[i].behavior; }
+    for (int mode = 0; mode < NCONTROL_MODES; mode++) for (int i = 0; i < MODE_INPUTS; i++) {
+        const mode_binding_t *b = &m->bindings[mode][i];
+        *p++ = b->kind; *p++ = b->channel; *p++ = b->number; *p++ = b->on; *p++ = b->off; *p++ = b->toggle; *p++ = b->led;
+    }
+    memcpy(p, project->mode_details.names, sizeof project->mode_details.names); p += sizeof project->mode_details.names;
+    for (int mode=0;mode<NCONTROL_MODES;mode++) for (int k=0;k<MODE_CONTROLS;k++) {
+        const encoder_options_t *e=&project->mode_details.encoders[mode][k];
+        config_put16(&p,e->ramp_ms); *p++=e->acceleration; *p++=e->ignore_feedback;
+    }
 }
 
 int configuration_encode(uint8_t *dst, uint32_t len)
@@ -55,7 +68,9 @@ int configuration_encode(uint8_t *dst, uint32_t len)
 
 static int configuration_unpack(const uint8_t *src, uint32_t len, project_t *next)
 {
-    if (!src || len != CONFIG_WIRE_SIZE || memcmp(src, "FMC2", 4)) return -1;
+    if (!src || !((len == CONFIG_WIRE_SIZE && !memcmp(src, "FMC4", 4)) ||
+                         (len == CONFIG_V2_SIZE && !memcmp(src, "FMC2", 4)) ||
+                         (len == CONFIG_V3_SIZE && !memcmp(src, "FMC3", 4)))) return -1;
     const uint8_t *p = src + 4;
     *next = proj;
     next->bank = *p++;
@@ -80,14 +95,36 @@ static int configuration_unpack(const uint8_t *src, uint32_t len, project_t *nex
             s->delay_ms = config_get16(&p); s->type = *p++; s->channel = *p++; s->number = *p++; s->value = *p++;
         }
     }
-    memcpy(next->advanced.name, p, 17);
+    memcpy(next->advanced.name, p, 17); p += 17;
+    memset(&next->modes, 0, sizeof next->modes);
+    if (len >= CONFIG_V3_SIZE) {
+        modes_config_t *m = &next->modes;
+        m->enabled = *p++; m->startup = *p++; m->hold_ms = config_get16(&p);
+        memcpy(m->names, p, sizeof m->names); p += sizeof m->names;
+        for (int i = 0; i < NSWITCHES; i++) { m->selectors[i].mode = *p++; m->selectors[i].behavior = *p++; }
+        for (int mode = 0; mode < NCONTROL_MODES; mode++) for (int i = 0; i < MODE_INPUTS; i++) {
+            mode_binding_t *b = &m->bindings[mode][i];
+            b->kind = *p++; b->channel = *p++; b->number = *p++; b->on = *p++; b->off = *p++; b->toggle = *p++; b->led = *p++;
+        }
+    }
+    memset(&next->mode_details, 0, sizeof next->mode_details);
+    if (len == CONFIG_WIRE_SIZE) {
+        memcpy(next->mode_details.names,p,sizeof next->mode_details.names); p += sizeof next->mode_details.names;
+        for (int mode=0;mode<NCONTROL_MODES;mode++) for (int k=0;k<MODE_CONTROLS;k++) {
+            encoder_options_t *e=&next->mode_details.encoders[mode][k];
+            e->ramp_ms=config_get16(&p); e->acceleration=*p++; e->ignore_feedback=*p++;
+        }
+    } else if (len == CONFIG_V3_SIZE) {
+        for (int mode=0;mode<NCONTROL_MODES;mode++) for (int k=0;k<7;k++) next->mode_details.encoders[mode][k].acceleration=1;
+    }
     return project_valid(next) ? 0 : -1;
 }
 
 int configuration_apply(const project_t *next)
 {
+    if (!project_valid(next)) return -1;
     if (configuration_busy()) return -3;
-    if (plat_store_save(OBJ_PROJ, next, sizeof *next)) return -2;
+    if (project_store_save(OBJ_PROJ, next)) return -2;
     advanced_panic();
     ui_configuration_loaded();           /* release legacy notes on their original channel before the swap */
     uint32_t flags = plat_lock(); proj = *next; plat_unlock(flags);
@@ -98,26 +135,26 @@ int configuration_apply(const project_t *next)
 
 int configuration_import(const uint8_t *src, uint32_t len)
 {
-    project_t next;
+    static project_t next PLAT_POOL;
     if (configuration_unpack(src, len, &next)) return -1;
     return configuration_apply(&next);
 }
 
 int profile_present(int slot)
 {
-    project_t saved;
-    return slot >= 0 && slot < 4 && plat_store_load(OBJ_PROFILE0 + (uint32_t)slot, &saved, sizeof saved) == sizeof saved && project_valid(&saved);
+    static project_t saved PLAT_POOL;
+    return slot >= 0 && slot < 4 && project_store_load(OBJ_PROFILE0 + (uint32_t)slot, &saved) == sizeof saved && project_valid(&saved);
 }
 int profile_save(int slot)
 {
     if (slot < 0 || slot >= 4) return -1;
     if (configuration_busy()) return -3;
-    return plat_store_save(OBJ_PROFILE0 + (uint32_t)slot, &proj, sizeof proj);
+    return project_store_save(OBJ_PROFILE0 + (uint32_t)slot, &proj);
 }
 int profile_load(int slot)
 {
-    project_t saved;
-    if (slot < 0 || slot >= 4 || plat_store_load(OBJ_PROFILE0 + (uint32_t)slot, &saved, sizeof saved) != sizeof saved || !project_valid(&saved)) return -1;
+    static project_t saved PLAT_POOL;
+    if (slot < 0 || slot >= 4 || project_store_load(OBJ_PROFILE0 + (uint32_t)slot, &saved) != sizeof saved || !project_valid(&saved)) return -1;
     return configuration_apply(&saved);
 }
 
@@ -134,11 +171,11 @@ int app_file(uint32_t i, plat_file_info_t *f)
 }
 int app_file_read(uint32_t i, uint32_t off, uint8_t *dst, uint32_t n)
 {
-    project_t saved;
+    static project_t saved PLAT_POOL;
     if (i > 4 || off > CONFIG_WIRE_SIZE || n > CONFIG_WIRE_SIZE - off) return -1;
     if (!i) configuration_pack(&proj, config_readback);
     else {
-        if (plat_store_load(OBJ_PROFILE0 + i - 1, &saved, sizeof saved) != sizeof saved || !project_valid(&saved)) return -1;
+        if (project_store_load(OBJ_PROFILE0 + i - 1, &saved) != sizeof saved || !project_valid(&saved)) return -1;
         configuration_pack(&saved, config_readback);
     }
     memcpy(dst, config_readback + off, n);
@@ -146,22 +183,22 @@ int app_file_read(uint32_t i, uint32_t off, uint8_t *dst, uint32_t n)
 }
 int app_file_begin(uint32_t i, uint32_t size)
 {
-    if (i > 4 || size != CONFIG_WIRE_SIZE || configuration_busy()) return -1;
+    if (i > 4 || (size != CONFIG_WIRE_SIZE && size != CONFIG_V2_SIZE && size != CONFIG_V3_SIZE) || configuration_busy()) return -1;
     config_file = (int)i; config_received = 0;
     return 0;
 }
 int app_file_write(uint32_t i, uint32_t off, const uint8_t *src, uint32_t n)
 {
-    if (config_file != (int)i || off != config_received || n > CONFIG_WIRE_SIZE - off) return -1;
+    if (config_file != (int)i || off != config_received || off > CONFIG_WIRE_SIZE || n > CONFIG_WIRE_SIZE - off) return -1;
     memcpy(config_transfer + off, src, n); config_received += n;
     return 0;
 }
 int app_file_commit(uint32_t i, uint32_t size, uint32_t crc)
 {
-    project_t next;
-    if (config_file != (int)i || config_received != CONFIG_WIRE_SIZE || size != CONFIG_WIRE_SIZE ||
+    static project_t next PLAT_POOL;
+    if (config_file != (int)i || config_received != size || (size != CONFIG_WIRE_SIZE && size != CONFIG_V2_SIZE && size != CONFIG_V3_SIZE) ||
         configuration_busy() || config_crc(config_transfer, size) != crc || configuration_unpack(config_transfer, size, &next)) return -1;
     config_file = -1;
-    return !i ? configuration_apply(&next) : plat_store_save(OBJ_PROFILE0 + i - 1, &next, sizeof next);
+    return !i ? configuration_apply(&next) : project_store_save(OBJ_PROFILE0 + i - 1, &next);
 }
 int app_file_delete(uint32_t i) { (void)i; return -1; }

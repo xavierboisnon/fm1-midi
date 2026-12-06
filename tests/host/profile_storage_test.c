@@ -19,7 +19,7 @@ static int st_prog(uint32_t off, const void *src, uint32_t n)
 #include "../../base/device/storage.c"
 int main(void)
 {
-    uint8_t old[sizeof(project_t)], next[sizeof(project_t)], got[sizeof(project_t)];
+    uint8_t old[PLAT_STORE_MAX], next[PLAT_STORE_MAX], got[PLAT_STORE_MAX];
     memset(nor,255,sizeof nor);memset(old,0x55,sizeof old);memset(next,0xAA,sizeof next);
     assert(st_save(OBJ_PANEL,"panel",6)==0 && st_save(OBJ_BLE,"ble",4)==0);
     for (unsigned obj=OBJ_PROFILE0;obj<=OBJ_PROFILE3;obj++) {

@@ -27,6 +27,32 @@ Dans **Macros**, préparez jusqu'à huit étapes avec délai avant chaque messag
 
 Ces numéros constituent votre mapping MIDI. Leur association et leur feedback dans Loopy Pro restent **[H] non vérifiés sur l'iPad**.
 
+## Huit modes de contrôles
+
+Les boutons **?** expliquent chaque choix à côté du champ : affectation, format MIDI, nom, accélération, interpolation, feedback, rattrapage et sélection par appui/maintien. Ils s’ouvrent au clic, au clavier ou au survol sur ordinateur.
+
+Dans **Modes**, activez le système puis choisissez le mode de démarrage (1–8), les noms et le seuil du maintien (0 = 300 ms ; sinon 100–2 000 ms). Les quatre banques A–D restent le socle historique ; importer une ancienne configuration laisse les modes désactivés.
+
+Pour chaque mode, sélectionnez un contrôle : les quatre knobs, les rotations SELECT/ALGORITHM/PRESET, MASTER, les 27 touches ou les 14 boutons. **Conserver** ne change pas sa dernière affectation ; **Reprendre le réglage classique** reprend son rôle du socle ; **Désactivé** absorbe son entrée. Le choix **Affectation du mode** porte sur le rôle du contrôle : conserver son dernier réglage, le personnaliser ici, reprendre son réglage classique ou le désactiver. Le **Format MIDI** est un réglage distinct, proposé après Personnaliser : absolu (valeur 0–127, par exemple un volume) ou relatif (mouvement +/− dans le format attendu par le logiciel). Il ne sélectionne pas l'un des huit modes.
+
+Les encodeurs personnalisés ont les mêmes champs que les encodeurs classiques : nom ASCII de 8 caractères, CC, canal, format absolu/relatif, accélération rapide CTL/désactivée/douce, interpolation 0–2 000 ms et feedback suivre/ignorer. SELECT/ALGORITHM/PRESET disposent aussi de ces options quand ils sont personnalisés en CC. MASTER est un potentiomètre absolu : nom, CC, canal, feedback et rattrapage ; accélération et formats relatifs ne s'appliquent pas à sa position physique. Les touches/boutons acceptent un nom, CC, Note, PC, macro, banque classique ou profil, avec les mêmes paramètres momentané/toggle et LED que dans la configuration classique. HOME et REC restent réservés. Les rotations réassignées s'appliquent dans Play ; la navigation des autres pages reste disponible.
+
+Exemple de la cible : mode 1, knobs CC 20–23 et MASTER CC 7 ; mode 2, knobs CC 32–35 et MASTER **Conserver**. Assignez une touche au mode 1, une autre au mode 2. Les sélecteurs sont globaux et leurs LEDs indiquent le mode actif. Le numéro physique de touche de l'éditeur est celui de l'émulateur ; vérifier sur le clavier réel avant de retenir un nom de note.
+
+| Geste du sélecteur | Comportement |
+| --- | --- |
+| Appui | Applique immédiatement et conserve après relâchement |
+| Maintien | Applique pendant l'appui puis restaure les affectations précédentes |
+| Appui court / maintien | Applique immédiatement ; conserve si relâché avant le seuil, restaure sinon |
+
+Les sélections permanentes modifient un socle d'affectations en mémoire. Les maintiens s'y superposent dans l'ordre des enfoncements ; le dernier a priorité. Relâcher un maintien retire sa couche, même si d'autres touches sont encore tenues. Un appui court pendant un maintien modifie le socle ; les maintiens restants continuent de s'y superposer. **Conserver** est cumulatif : si MASTER a été réassigné au CC 10, un mode qui ne le modifie pas garde le CC 10. Les maintiens ne restaurent pas les valeurs MIDI déjà envoyées.
+
+Les affectations de mode utilisent une valeur absolue initiale de 64, distincte par mode/contrôle, puis suivent leurs gestes et le feedback CC. L'accélération et l'interpolation utilisent les mêmes règles que dans les banques classiques, en format absolu uniquement. Les rampes sont coalescées à 10 ms ; elles sont annulées si le contrôle change d'affectation. Un feedback suivi recale la valeur et arrête la rampe ; Ignorer conserve le geste et la rampe locaux. Conserver garde aussi le nom et les options de l'affectation précédente. MASTER attend que sa position traverse la cible (64 sans feedback) avant d'émettre. Un feedback vers MASTER réarme ce rattrapage. Un changement de mode seul n'envoie aucun message MIDI. Les notes/CC momentanés sont relâchés sur la destination capturée à l'appui.
+
+Le mode de démarrage est rappelé après reboot ou activation d'une configuration ; le dernier mode joué et les valeurs des modes ne sont pas persistés. Panic retire les maintiens sans changer la sélection permanente.
+
+L'éditeur utilise le schéma **configuration/4** et FMC4 (9 820 octets). JSON v1/v2/v3 et FMC2/FMC3 sont migrés à l'import ; la connexion matérielle exige le firmware v4 correspondant. Les configurations de la première version des modes conservent leurs gestes non accélérés à l'import, avec noms vides et interpolation nulle. L'ancien firmware sauvegardé ne comprend pas ce nouveau format. Les objets flash existants sont conservés : le projet natif est compressé dans leur limite de 3 840 octets. Une configuration très remplie et peu compressible peut dépasser cette limite ; elle est alors refusée avant écriture/activation. Conserver un export JSON. Aucun nouvel emplacement flash ni objet calibration/Bluetooth modifié.
+
 ## Profils, fichiers et activation
 
 - **Exporter JSON** conserve le brouillon complet sur votre ordinateur, sans connexion nécessaire.
@@ -37,7 +63,7 @@ Ces numéros constituent votre mapping MIDI. Leur association et leur feedback d
 
 Lire depuis l'appareil en présence de modifications demande confirmation. Une déconnexion conserve le brouillon et bloque les nouveaux envois. Relâchez touches et boutons et arrêtez lecture/macros avant un transfert : l'appareil peut répondre « occupé ».
 
-JSON : `fm1-midi-configuration`, version 2, maximum 64 Kio. Les fichiers d'encodeurs version 1 sont importables, avec actions CTL par défaut ; leur nom doit tenir dans 16 caractères ASCII. Aucune troncature silencieuse. Les réglages généraux CTL-1 et les valeurs MIDI courantes ne passent pas dans ce format ; le canal Général dépend donc toujours de l'appareil de destination.
+JSON : `fm1-midi-configuration`, version 4, maximum 256 Kio (incluant les exports indentés des huit modes). Les fichiers d'encodeurs version 1 sont importables, avec actions CTL par défaut ; leur nom doit tenir dans 16 caractères ASCII. Aucune troncature silencieuse. Les réglages généraux CTL-1 et les valeurs MIDI courantes ne passent pas dans ce format ; le canal Général dépend donc toujours de l'appareil de destination.
 
 ## Éditeur autonome sur iPad : transfert, mise à jour et lancement
 

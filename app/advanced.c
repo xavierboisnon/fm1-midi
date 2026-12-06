@@ -70,6 +70,7 @@ static void macro_stop(void)
 void advanced_panic(void)
 {
     macro_stop();
+    modes_panic();
     for (int i = 0; i < NSWITCHES; i++) {
         switch_state_t *s = &switch_state[i];
         if (s->on) {
@@ -84,6 +85,7 @@ void advanced_panic(void)
 
 void advanced_reset(void)
 {
+    modes_reset();
     memset(switch_state, 0, sizeof switch_state);
     memset(switch_feedback, 0, sizeof switch_feedback);
     memset(ramps, 0, sizeof ramps);
@@ -93,7 +95,11 @@ void advanced_reset(void)
 }
 
 int switch_is_custom(int id)
-{ return id >= 0 && id < NSWITCHES && proj.advanced.switches[proj.bank][id].type != SW_LEGACY; }
+{
+    if (id < 0 || id >= NSWITCHES) return 0;
+    switch_binding_t b = proj.advanced.switches[proj.bank][id]; modes_switch_binding(id, &b);
+    return modes_selector(id) || b.type != SW_LEGACY;
+}
 int switch_is_owned(int id)
 { return id >= 0 && id < NSWITCHES && (switch_state[id].consumed || switch_state[id].on); }
 
@@ -102,6 +108,7 @@ int switch_event(int id, int down)
     switch_state_t *s;
     const switch_binding_t *b;
     if (id < 0 || id >= NSWITCHES) return 0;
+    if (modes_switch(id, down)) return 1;
     s = &switch_state[id];
     if (!down) {
         if (!s->consumed) return 0;
@@ -113,7 +120,9 @@ int switch_event(int id, int down)
         s->consumed = 0;
         return 1;
     }
-    b = &proj.advanced.switches[proj.bank][id];
+    switch_binding_t resolved = proj.advanced.switches[proj.bank][id];
+    modes_switch_binding(id, &resolved);
+    b = &resolved;
     if (s->consumed) return 1;
     if (s->on) { /* latched output belongs to the channel/number at its original press */
         if (s->binding.type == SW_NOTE) action_send(0x80 | s->channel, s->binding.number, 0);
@@ -175,6 +184,7 @@ int advanced_turn(int bank, int knob, int delta, int exact)
 
 void advanced_feedback(int channel, int type, int number, int value)
 {
+    modes_feedback(channel, type, number, value);
     for (int b = 0; b < 4; b++) {
         for (int k = 0; k < 4; k++)
             if (type == 0xB0 && !proj.advanced.encoders[b][k].ignore_feedback && control_channel(b, k) == channel && proj.cc[b][k] == number)
@@ -191,7 +201,9 @@ void advanced_feedback(int channel, int type, int number, int value)
 void advanced_lights(uint32_t *buttons, uint32_t *keys, uint32_t *db, uint32_t *dk)
 {
     for (int i = 0; i < NSWITCHES; i++) {
-        const switch_binding_t *s = &proj.advanced.switches[proj.bank][i];
+        switch_binding_t resolved = proj.advanced.switches[proj.bank][i];
+        modes_switch_binding(i, &resolved);
+        const switch_binding_t *s = &resolved;
         uint32_t mask = 1u << (i < SWITCH_KEYS ? i : i - SWITCH_KEYS);
         uint32_t *lit = i < SWITCH_KEYS ? keys : buttons, *dim = i < SWITCH_KEYS ? dk : db;
         if (s->type == SW_LEGACY) continue;
@@ -200,6 +212,7 @@ void advanced_lights(uint32_t *buttons, uint32_t *keys, uint32_t *db, uint32_t *
         *lit &= ~mask; *dim &= ~mask;
         if (on) *lit |= mask;
     }
+    modes_lights(buttons, keys, db, dk);
 }
 
 void advanced_poll(void)
@@ -208,6 +221,7 @@ void advanced_poll(void)
     if (link != advanced_usb_link) {
         advanced_panic(); memset(switch_feedback, 0, sizeof switch_feedback); advanced_usb_link = link;
     }
+    modes_poll();
     if (macro_run.active && now - macro_run.started > 31000u) macro_stop();
     for (int b = 0; b < 4; b++) for (int k = 0; k < 4; k++) {
         if (!ramps[b][k].active || now - ramps[b][k].last < 10) continue;

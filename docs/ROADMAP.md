@@ -11,19 +11,17 @@ Mise à jour : 2026-12-05. Ce fichier décrit des **propositions [P]**, pas des 
 
 **Acceptation :** projet réimportable, bouton et encodeur fonctionnels, ancien projet intact ; pas de promesse d'automatisation complète sur la seule inspection du format.
 
-## 2. Décider du modèle de banques
+## 2. Valider les huit modes sur le matériel
 
-Options discutées, **non choisies** : garder 4 profils × 4 banques, ou privilégier un profil avec davantage de banques. Pour 8/16 banques : budget mémoire, persistance multisecteur ou objets répartis, migrations et nouvelle version du codec/éditeur. Le nombre de profils seul ne supprime pas la limite par objet.
+Implémentation et sémantique livrées en source : [EDITOR.md](EDITOR.md#huit-modes-de-contrôles). Vérifier sur le FM-1 : repérage des touches, LEDs, appui court/maintien, maintiens superposés, feedback et rattrapage MASTER, rappel des profils et reboot. Le build ne vaut pas autorisation de flash.
 
-Ajouter éventuellement une sélection de banque par MIDI entrant, avec canal/message configurables, valeurs invalides refusées et absence d'écho. Aucun canal/CC n'est réservé à ce jour.
-
-**Acceptation :** navigation lisible, changement pendant note tenue sûr, rappel/reboot/import compatibles, tests C/WASM/navigateur ; taille matérielle mesurée.
+Extensions proposées : plus de huit modes, garantie de capacité pour toutes les configurations entièrement remplies. Une sélection par MIDI entrant reste à définir ; aucun canal/CC réservé.
 
 ## 3. Fiabiliser avant usage matériel
 
 - Tester pression des files, saturation, coupure/reconnexion USB/BLE et reprise des Note Off ; le compteur USB actuel ne détecte pas immédiatement un débranchement.
 - Étudier la séparation des valeurs de feedback et de l'autosave pour limiter les écritures flash ; envisager filtrage par port si nécessaire.
-- Réassignation de SELECT/ALGORITHM/PRESET/MASTER et pickup MASTER : extensions optionnelles, avec navigation/panic toujours accessibles.
+- Vérifier sur appareil les réassignations SELECT/ALGORITHM/PRESET/MASTER et le pickup MASTER implémentés dans les modes ; navigation/panic toujours accessibles.
 
 **Acceptation :** scénarios déterministes, sorties MIDI vérifiées, ancien mapping intact après échec de sauvegarde ; aucune régression CTL.
 

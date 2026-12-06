@@ -5,6 +5,7 @@
  * UI (ui.c) and the GM synth (dsp/gm.c, its own -O2 unit). */
 #include "project.c"
 #include "controls.c"
+#include "modes.c"
 #include "advanced.c"
 #include "configuration.c"
 #include "engine.c"

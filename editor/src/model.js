@@ -1,7 +1,14 @@
 // SPDX-License-Identifier: MPL-2.0
-// Explicit FMC2 codec, independent of the C struct layout. Shared by React and Node tests.
+// Explicit FMC4 codec (imports FMC2/3), independent of the C struct layout. Shared by React and Node tests.
 import { validateProfile } from "../../app/web/emu/profile.js";
-export const WIRE_SIZE = 3134;
+export const V2_SIZE = 3134;
+export const V3_SIZE = V2_SIZE + 2902;
+export const WIRE_SIZE = V3_SIZE + 3784;
+export const JSON_MAX_BYTES = 262144;
+export const modeBindingDefaults = () => ({kind:0,channel:0,number:0,on:0,off:0,toggle:0,led:0,name:"",ramp:0,acceleration:0,ignoreFeedback:0});
+export const MODE_TYPES = ["Conserver", "Réglage classique", "CC absolu", "CC relatif offset 64", "CC relatif complément à deux", "Note", "Program Change", "Macro", "Profil", "Désactivé", "Banque classique"];
+export const MODE_CONTROLS = ["Knob 1", "Knob 2", "Knob 3", "Knob 4", "SELECT (rotation)", "ALGORITHM", "PRESET", "MASTER"];
+export const modeDefaults = () => ({enabled:0,startup:0,hold:0,names:Array(8).fill(""),selectors:Array.from({length:41},()=>({mode:0,behavior:0})),bindings:Array.from({length:8},()=>Array.from({length:49},()=>modeBindingDefaults()))});
 export const BUTTONS = ["FX", "SELECT", "ENV", "LFO", "EDIT", "GLOBAL", "HOME", "SAVE", "ARP", "SEQ", "PLAY", "REC", "OCT−", "OCT+"];
 export const TYPES = ["CTL-1", "CC", "Note", "Program Change", "Macro", "Banque", "Profil", "Désactivé"];
 const fail = () => { throw new Error("Configuration invalide : vérifiez les plages, noms ASCII et commandes réservées."); };
@@ -11,15 +18,28 @@ const fields = (o, names) => o && typeof o === "object" && !Array.isArray(o) && 
 const array = (a, n) => Array.isArray(a) && a.length === n;
 export function defaults() {
   return {
-    format: "fm1-midi-configuration", version: 2, name: "Mon FM1", bank: 0,
+    format: "fm1-midi-configuration", version: 4, modes: modeDefaults(), name: "Mon FM1", bank: 0,
     encoders: Array.from({length:16}, (_, i) => ({cc: [[74,71,1,7],[73,72,75,76],[16,17,18,19],[20,21,22,23]][i>>2][i%4], channel:0, mode:0, name:"", ramp:0, acceleration:0, ignoreFeedback:0})),
     switches: Array.from({length:164}, () => ({type:0, channel:0, number:0, on:0, off:0, toggle:0, led:0, name:""})),
     macros: Array.from({length:4}, () => ({name:"", steps:[]})),
   };
 }
 export function validate(value) {
+  if (value?.version === 2 && fields(value,["format","version","name","bank","encoders","switches","macros"])) value = {...value,version:4,modes:modeDefaults()};
+  if (value?.version === 3 && fields(value,["format","version","name","bank","encoders","switches","macros","modes"])) {
+    value=structuredClone(value);
+    if (!Array.isArray(value.modes?.bindings)) fail();
+    value.modes.bindings=value.modes.bindings.map(row=>{
+      if(!Array.isArray(row))fail();
+      return row.map((b,i)=>{
+        if(!fields(b,["kind","channel","number","on","off","toggle","led"]))fail();
+        return {...modeBindingDefaults(),...b,acceleration:i<7?1:0};
+      });
+    });
+    value.version=4;
+  }
   const c = value;
-  if (!fields(c, ["format","version","name","bank","encoders","switches","macros"]) || c.format !== "fm1-midi-configuration" || c.version !== 2 || !name(c.name,16) || !int(c.bank,3) || !array(c.encoders,16) || !array(c.switches,164) || !array(c.macros,4)) fail();
+  if (!fields(c, ["format","version","name","bank","encoders","switches","macros","modes"]) || c.format !== "fm1-midi-configuration" || c.version !== 4 || !name(c.name,16) || !int(c.bank,3) || !array(c.encoders,16) || !array(c.switches,164) || !array(c.macros,4)) fail();
   for (const e of c.encoders) if (!fields(e,["cc","channel","mode","name","ramp","acceleration","ignoreFeedback"]) || !int(e.cc,119) || !int(e.channel,16) || !int(e.mode,2) || !name(e.name,8) || !int(e.ramp,2000) || !int(e.acceleration,2) || !int(e.ignoreFeedback,1)) fail();
   c.switches.forEach((s,i) => {
     if (!fields(s,["type","channel","number","on","off","toggle","led","name"]) || !int(s.type,7) || !int(s.channel,16) || !int(s.number,127) || !int(s.on,127) || !int(s.off,127) || !int(s.toggle,1) || !int(s.led,3) || !name(s.name,8)) fail();
@@ -34,6 +54,18 @@ export function validate(value) {
     }
     if (duration > 30000) fail();
   }
+  const m=c.modes;
+  if (!fields(m,["enabled","startup","hold","names","selectors","bindings"]) || !int(m.enabled,1) || !int(m.startup,7) || !int(m.hold,2000) || (m.hold && m.hold<100) || !array(m.names,8) || m.names.some(n=>!name(n,8)) || !array(m.selectors,41) || !array(m.bindings,8)) fail();
+  m.selectors.forEach((s,i)=>{if(!fields(s,["mode","behavior"]) || !int(s.mode,8) || !int(s.behavior,2) || ([33,38].includes(i)&&s.mode))fail();});
+  for(const row of m.bindings) {
+    if(!array(row,49))fail();
+    row.forEach((b,i)=>{
+      if(!fields(b,["kind","channel","number","on","off","toggle","led","name","ramp","acceleration","ignoreFeedback"]) || !int(b.kind,10) || !int(b.channel,16) || !int(b.number,127) || !int(b.on,127) || !int(b.off,127) || !int(b.toggle,1) || !int(b.led,3) || !name(b.name,8) || !int(b.ramp,2000) || !int(b.acceleration,2) || !int(b.ignoreFeedback,1))fail();
+      if((i>=8&&(b.ramp||b.acceleration||b.ignoreFeedback)) || (i===7&&(b.ramp||b.acceleration)))fail();
+      if(([2,3,4].includes(b.kind)&&b.number>119) || ([7,8,10].includes(b.kind)&&b.number>3) || (b.kind===5&&!b.on) || (b.toggle&&![2,5].includes(b.kind)))fail();
+      if((i<8&&(b.toggle||(b.kind>4&&b.kind!==9))) || (i===7&&[3,4].includes(b.kind)) || (i>=8&&[3,4].includes(b.kind)) || ([41,46].includes(i)&&![0,1].includes(b.kind)))fail();
+    });
+  }
   return structuredClone(c);
 }
 export function encode(value) {
@@ -42,7 +74,7 @@ export function encode(value) {
   const u8 = v => { bytes[o++] = v; };
   const u16 = v => { view.setUint16(o,v,true); o+=2; };
   const text = (s,n) => { for (let i=0;i<n;i++) u8(i<s.length?s.charCodeAt(i):0); };
-  text("FMC2",4); u8(c.bank);
+  text("FMC4",4); u8(c.bank);
   for (const e of c.encoders) { u8(e.cc); u8(e.channel); u8(e.mode); text(e.name,9); }
   for (const s of c.switches) { for (const k of ["type","channel","number","on","off","toggle","led"]) u8(s[k]); text(s.name,9); }
   for (const e of c.encoders) { u16(e.ramp); u8(e.acceleration); u8(e.ignoreFeedback); }
@@ -51,24 +83,38 @@ export function encode(value) {
     for (let i=0;i<8;i++) { const s=m.steps[i] || {delay:0,type:0,channel:0,number:0,value:0}; u16(s.delay); u8(s.type); u8(s.channel); u8(s.number); u8(s.value); }
   }
   text(c.name,17);
+  const m=c.modes; u8(m.enabled); u8(m.startup); u16(m.hold);
+  m.names.forEach(n=>text(n,9));
+  m.selectors.forEach(s=>{u8(s.mode);u8(s.behavior);});
+  m.bindings.forEach(row=>row.forEach(b=>{for(const k of ["kind","channel","number","on","off","toggle","led"])u8(b[k]);}));
+  m.bindings.forEach(row=>row.forEach(b=>text(b.name,9)));
+  m.bindings.forEach(row=>row.slice(0,8).forEach(b=>{u16(b.ramp);u8(b.acceleration);u8(b.ignoreFeedback);}));
   if (o !== WIRE_SIZE) throw new Error("Codec size mismatch");
   return bytes;
 }
 export function decode(bytes) {
-  if (!(bytes instanceof Uint8Array) || bytes.length !== WIRE_SIZE) fail();
+  if (!(bytes instanceof Uint8Array) || ![WIRE_SIZE,V2_SIZE,V3_SIZE].includes(bytes.length)) fail();
   const view = new DataView(bytes.buffer,bytes.byteOffset,bytes.byteLength); let o=0;
   const u8=()=>bytes[o++], u16=()=>{const v=view.getUint16(o,true);o+=2;return v;};
   const text=n=>{const b=bytes.slice(o,o+n);o+=n;const z=b.indexOf(0);if(z<0 && n!==4)fail();return String.fromCharCode(...b.slice(0,z<0?n:z));};
-  if(text(4)!=="FMC2")fail();
+  const magic=text(4);if(!((magic==="FMC2"&&bytes.length===V2_SIZE)||(magic==="FMC3"&&bytes.length===V3_SIZE)||(magic==="FMC4"&&bytes.length===WIRE_SIZE)))fail();
   const c=defaults();c.bank=u8();
   const encoders=Array.from({length:16},()=>({cc:u8(),channel:u8(),mode:u8(),name:text(9)}));
   c.switches=Array.from({length:164},()=>({type:u8(),channel:u8(),number:u8(),on:u8(),off:u8(),toggle:u8(),led:u8(),name:text(9)}));
   c.encoders=encoders.map(e=>({...e,ramp:u16(),acceleration:u8(),ignoreFeedback:u8()}));
   c.macros=Array.from({length:4},()=>{const name=text(9),count=u8();if(count>8)fail();const steps=Array.from({length:8},()=>({delay:u16(),type:u8(),channel:u8(),number:u8(),value:u8()}));return {name,steps:steps.slice(0,count)};});
-  c.name=text(17);return validate(c);
+  c.name=text(17);
+  if(magic==="FMC3"||magic==="FMC4") {
+    c.modes={enabled:u8(),startup:u8(),hold:u16(),names:Array.from({length:8},()=>text(9)),selectors:Array.from({length:41},()=>({mode:u8(),behavior:u8()})),bindings:Array.from({length:8},()=>Array.from({length:49},()=>({kind:u8(),channel:u8(),number:u8(),on:u8(),off:u8(),toggle:u8(),led:u8()})))};
+  }
+  if(magic==="FMC4") {
+    c.modes.bindings.forEach(row=>row.forEach(b=>Object.assign(b,{name:text(9),ramp:0,acceleration:0,ignoreFeedback:0})));
+    c.modes.bindings.forEach(row=>row.slice(0,8).forEach(b=>Object.assign(b,{ramp:u16(),acceleration:u8(),ignoreFeedback:u8()})));
+  } else if(magic==="FMC3") c.version=3;
+  return validate(c);
 }
 export function parse(text) {
-  if (new TextEncoder().encode(text).length > 65536) throw new Error("Fichier trop volumineux (64 Kio maximum).");
+  if (new TextEncoder().encode(text).length > JSON_MAX_BYTES) throw new Error("Fichier trop volumineux (256 Kio maximum).");
   const value=JSON.parse(text);
   if(value?.format==="fm1-midi-encoders") {
     const old=validateProfile(value),c=defaults();c.name=old.name;c.bank=old.bank;

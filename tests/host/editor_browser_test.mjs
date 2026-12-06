@@ -191,6 +191,29 @@ try {
   await evaluate("send({type:'app',key:0,vel:100,press:0})");await delay(100);
   await evaluate("send({type:'app',key:0,vel:0,press:0})");
   await ready("observed.some(m=>m[0]===145&&m[1]===60&&m[2]===100)&&observed.some(m=>m[0]===129&&m[1]===60)");
+  // Configure modes through React, then exercise the physical keyboard/encoder path.
+  await click("Modes");await field("Système de modes",1);
+  await field("Affectation du mode",2);await field("Numéro MIDI du mode",20);await field("Canal du mode",1);
+  await field("Contrôle du mode",7);await field("Affectation du mode",2);await field("Numéro MIDI du mode",7);
+  await field("Mode à éditer",1);await field("Contrôle du mode",0);await field("Affectation du mode",2);await field("Numéro MIDI du mode",32);await field("Canal du mode",2);
+  await field("Nom du contrôle dans ce mode","Track 2");await field("Accélération du mode",1);await field("Interpolation du mode (ms)",100);await field("Feedback du mode",0);
+  await ev("document.querySelector('[aria-label=\"Aide : Affectation du mode\"]').click()");
+  assert(await ev("Array.from(document.querySelectorAll('details[open]')).some(e=>e.textContent.includes('Conserver'))"));
+  await ev("document.querySelector('[aria-label=\"Aide : Affectation du mode\"]').click()");
+  await field("Touche de sélection",26);await field("Mode sélectionné",2);await field("Geste du sélecteur",2);
+  await click("Envoyer la configuration");await ready("document.getElementById('status').textContent.includes('envoyée, sauvegardée et relue')");
+  await ev("observed=[]");await evaluate("send({type:'app',key:26,vel:100,press:0})");await delay(400);
+  await evaluate("knobs.KNOB1.hit.focus()");await detent("ArrowUp",38);
+  await ready("observed.some(m=>m[0]===177&&m[1]===32&&m[2]===65)");
+  await evaluate("send({type:'app',key:26,vel:0,press:0})");await delay(100);await detent("ArrowUp",38);
+  await ready("observed.some(m=>m[0]===176&&m[1]===20&&m[2]===65)");
+  const modesShot=await editorCDP("Page.captureScreenshot",{format:"png",captureBeyondViewport:true});
+  await writeFile("app/build/tests/editor-modes.png",Buffer.from(modesShot.data,"base64"));
+  await editorCDP("Emulation.setDeviceMetricsOverride",{width:390,height:844,deviceScaleFactor:1,mobile:true});
+  assert(await ev("document.documentElement.scrollWidth<=window.innerWidth"));
+  const mobileModes=await editorCDP("Page.captureScreenshot",{format:"png",captureBeyondViewport:true});
+  await writeFile("app/build/tests/editor-modes-mobile.png",Buffer.from(mobileModes.data,"base64"));
+  await editorCDP("Emulation.setDeviceMetricsOverride",{width:1100,height:1100,deviceScaleFactor:1,mobile:false});
   // Reading into a modified draft must require a visible confirmation.
   await click("Encodeurs");await field("Nom 1","Unsaved");await click("Lire depuis le FM-1");
   await ready("document.getElementById('status').textContent.includes('Confirmez')");

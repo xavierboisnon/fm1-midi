@@ -1,8 +1,24 @@
 # État du projet — point de reprise
 
-Mis à jour le **2026-12-05**. Implémentation de référence : `c05ed49`, poussée sur `origin/main` (`xavierboisnon/fm1-midi`) ; `upstream` = `charlesvestal/fm1-ctl`. Vérifier `git status` à chaque reprise : cette mémoire n'affirme pas que le dossier est propre.
+Mis à jour le **2026-12-06**. Implémentation de référence : `c05ed49`, poussée sur `origin/main` (`xavierboisnon/fm1-midi`) ; `upstream` = `charlesvestal/fm1-ctl`. Vérifier `git status` à chaque reprise : cette mémoire n'affirme pas que le dossier est propre.
 
 Preuves : **[C]** code ; **[T]** test observé ; **[F]** fichier utilisateur inspecté ; **[U]** déclaration utilisateur ; **[H]** non validé ; **[P]** proposition. Ne pas transformer une discussion en fonctionnalité acquise.
+
+## Huit modes de contrôles — 2026-12-06 [C/T]
+
+Implémentation des huit modes ajoutée après `411ad36` ; consulter l’historique Git pour le commit livré. Huit overlays indépendants des quatre banques ; affectations conservées ou explicites pour knobs, rotations SELECT/ALGORITHM/PRESET, MASTER et touches/boutons. Sélecteurs globaux appui/maintien/hybride, retour par couches ordonnées, LEDs de sélection, propriété des Note Off conservée, rattrapage MASTER. HOME/REC restent réservés. Utilisation et limites : [EDITOR.md](EDITOR.md#huit-modes-de-contrôles).
+
+Projet natif v7 compressé dans les objets A/B existants ; anciennes versions 2–6 et profils v5/v6 migrés. Une configuration dépassant 3 840 octets compressés est refusée avant écriture/activation. FMC4/JSON v4, imports FMC2/FMC3 et JSON v1/v2/v3. Éditeur v4 requis avec ce firmware ; l'ancien firmware sauvegardé ne comprend pas FMC4. Paramètres des encodeurs de mode alignés sur le classique : nom, CC, canal, absolu/relatif, accélération, interpolation et feedback. Options partagées dans l'UI ; aides contextuelles sur tous les champs des modes. Affectation (conserver/personnaliser/classique/désactiver) et format MIDI séparés. MASTER : nom, CC, canal, feedback et pickup, sans accélération/relatif. Les noms des actions touchées sont affichés par le chemin standard.
+
+**[C/T] Affichage LCD corrigé :** `knob_control_mode()` dans `app/ui.c` résout le format de l'affectation effective pour le texte et l'anneau, au lieu de prendre celui de la banque classique pour l'anneau. Test de régression `tests/host/configuration_test.mjs` sur les pixels du framebuffer WASM : absolu sur banque relative (knob 1) et témoin absolu (knob 2) bougent ; les deux formats relatifs sur banque absolue restent centrés ; repli classique relatif/absolu vérifié. Échec reproduit avant correction, réussite après ; les 35 groupes applicatifs sont rejoués dans `app/build/knob-ring-tests.log`. Émulateur reconstruit ; recharger sans cache. Pas de nouveau test matériel physique.
+
+**[T]** 35 groupes de la suite applicative réussis (host FM-1/USB/SMK37, stockage A/B, WASM, C↔JS/SysEx et profils, typecheck/build React et scénarios). Tests modes : huit overlays, seuil exact/tap/hold, maintiens imbriqués et relâchement hors ordre, conservation cumulative, LEDs, feedback/pickup MASTER, Note Off sur destination d'origine, codecs, migrations et refus atomique à capacité dépassée ; accélération douce/bypass, interpolation coalescée, feedback suivi/ignoré et annulation de rampes à changement de mode, noms persistés, import FMC3 et natif FMP6. Les exports JSON indentés se réimportent (limite 256 Kio). Même harness réussi sous AddressSanitizer/UndefinedBehaviorSanitizer. Parcours Chrome réel réussi, dont ouverture d’aide contextuelle et configuration des noms/options dans React → envoi/relecture → touche maintenue + rotation → CC du mode 2 → relâchement + rotation → CC du mode 1. Capture : `app/build/tests/editor-modes.png`.
+
+**[T]** Build matériel BLE JieLi standard réussi : build `D04A0CA3`, package `app/build/ctl.fwsc`, SHA-256 `29376ca5f9ec9223a3fee40d656b22ccea390da819d278953efd9b6adf8cb4c3`. Image 520 248 octets, RAM données 92 572/98 304, pool 277 352/344 064 ; contrôles linker/registres réussis. Simulations OTA et update-loader rejouées sur ce package : réussies. Logs : `app/build/knob-ring-tests.log`, `mode-settings-browser.log`, `knob-ring-hardware.log`, rapport `MODES-REPORT.txt`.
+
+**Aucun flash effectué pour ces modes.** Le package présent sur l'appareil reste celui décrit dans la section BLE antérieure. La copie de restauration du build `4B355ABD` est hors dépôt : `../firmware-backups/FM-1_600_BLE_4B355ABD_sources-813ffb9/`, SHA-256 `6977eeff293ece788dca6380b3a881373eb018e7fb81bc064ee239d9a417f758`, recontrôlé intact. Ne pas utiliser l'ancien `BLE-CONFIG-REPORT.md` pour identifier le nouveau `ctl.fwsc`.
+
+**Prochaine étape :** recharger `/editor/` et essayer l'onglet Modes dans l'émulateur ; validation physique, repérage des touches, latence, pile et usage Mac BLE + iPad USB restent à faire après autorisation de flash distincte.
 
 ## Livré [C/T]
 
@@ -50,10 +66,10 @@ SDK/toolchain épinglés récupérés **avec autorisation**, sous `base/.toolcha
 ## Limites / non validé [C/H]
 
 - Installation et essai FM-1/Loopy rapportés par l’utilisateur ; installation BLE par l’agent décrite ci-dessus ; aucun remplacement du bootloader. Matériel rapporté et règles impératives : `AGENTS.md` ; backup : [BACKUP.md](BACKUP.md).
-- SELECT/ALGORITHM/PRESET/MASTER restent CTL ; pas de pickup MASTER, sélection de banque par MIDI entrant ou synchronisation automatique Loopy.
+- Les rôles CTL restent le socle ; les modes peuvent réassigner les rotations SELECT/ALGORITHM/PRESET dans Play et MASTER avec pickup. Pas de sélection de banque par MIDI entrant ni synchronisation automatique Loopy.
 - Feedback commun aux ports par canal/message, thru CTL conservé ; pas de couleurs LED arbitraires. Autosave CTL des valeurs reçues encore présent.
 - `plat_midi_out_link()` signale une nouvelle connexion USB, pas un débranchement immédiat ni une perte BLE. Livraison des Note Off sous coupure/saturation, débit réel, piles, LCD et pauses flash à tester.
-- Plus de banques et profil unique ont seulement été discutés. Ne pas réserver CC 119 : c'était un exemple de commande distante, non décidé/implémenté.
+- Huit modes implémentés ci-dessus ; plus de huit et profil unique non adoptés. Ne pas réserver CC 119 : c'était un exemple de commande distante, non décidé/implémenté.
 
 ## Reproduire sans réexplorer
 

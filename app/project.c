@@ -3,7 +3,77 @@
 /* Ctl settings: one flash object (OBJ_PROJ). Settings of another format, or none, give the defaults.
  * Part of the unity build, after app.h. */
 project_t proj;
-_Static_assert(sizeof(project_t) <= PLAT_STORE_MAX, "project must fit one transactional store object");
+/* Byte-run envelope stays inside the existing transactional flash objects.
+ * An incompressible configuration is rejected before activation, without writing. */
+static uint8_t project_storage[PLAT_STORE_MAX] PLAT_POOL;
+int project_store_save(uint32_t obj, const project_t *p)
+{
+    const uint8_t *src = (const uint8_t *)p;
+    uint32_t in = 0, out = 8;
+    memcpy(project_storage, "FMP7", 4);
+    uint32_t size = sizeof *p;
+    for (int i = 0; i < 4; i++) project_storage[4+i] = (uint8_t)(size >> (8*i));
+    while (in < size) {
+        uint32_t run = 1;
+        while (in + run < size && run < 128 && src[in+run] == src[in]) run++;
+        if (run >= 3) {
+            if (out + 2 > PLAT_STORE_MAX) return -2;
+            project_storage[out++] = (uint8_t)(0x80 | (run-1));
+            project_storage[out++] = src[in]; in += run;
+        } else {
+            uint32_t start = in++;
+            while (in < size && in-start < 128) {
+                if (in+2 < size && src[in] == src[in+1] && src[in] == src[in+2]) break;
+                in++;
+            }
+            uint32_t n = in-start;
+            if (out + 1 + n > PLAT_STORE_MAX) return -2;
+            project_storage[out++] = (uint8_t)(n-1);
+            memcpy(project_storage+out, src+start, n); out += n;
+        }
+    }
+    return plat_store_save(obj, project_storage, out);
+}
+int project_store_load(uint32_t obj, project_t *p)
+{
+    int n = plat_store_load(obj, project_storage, sizeof project_storage);
+    memset(p, 0, sizeof *p);
+    if (n < 0) return n;
+    if (n < 8 || (memcmp(project_storage, "FMP6", 4) && memcmp(project_storage, "FMP7", 4))) {
+        memcpy(p, project_storage, (uint32_t)n < sizeof *p ? (uint32_t)n : sizeof *p);
+        if (p->format == 5u && (n == (int)__builtin_offsetof(project_t, modes) || n == (int)((__builtin_offsetof(project_t, modes)+3u)&~3u))) {
+            memset(&p->modes, 0, sizeof p->modes); p->format = PROJ_FORMAT; return sizeof *p;
+        }
+        return n;
+    }
+    uint32_t size = 0, in = 8, out = 0;
+    for (int i = 0; i < 4; i++) size |= (uint32_t)project_storage[4+i] << (8*i);
+    int legacy = !memcmp(project_storage, "FMP6", 4);
+    uint32_t old_size = (__builtin_offsetof(project_t, mode_details)+3u)&~3u;
+    if (size != (legacy ? old_size : sizeof *p)) return -1;
+    while (in < (uint32_t)n && out < size) {
+        uint8_t tag = project_storage[in++];
+        uint32_t count = (tag & 127) + 1u;
+        if (count > size-out) return -1;
+        if (tag & 128) {
+            if (in >= (uint32_t)n) return -1;
+            memset((uint8_t *)p+out, project_storage[in++], count);
+        } else {
+            if (count > (uint32_t)n-in) return -1;
+            memcpy((uint8_t *)p+out, project_storage+in, count); in += count;
+        }
+        out += count;
+    }
+    if (out != size || in != (uint32_t)n) return -1;
+    if (legacy) {
+        if (p->format != 6u) return -1;
+        memset(&p->mode_details, 0, sizeof p->mode_details);
+        for (int m=0;m<NCONTROL_MODES;m++) for (int k=0;k<7;k++) p->mode_details.encoders[m][k].acceleration=1;
+        p->format=PROJ_FORMAT;
+    }
+    return sizeof *p;
+}
+
 
 /* the knob banks: A filter cutoff, resonance, modulation, volume; B attack, release, decay, vibrato;
  * C and D the general-purpose controllers 16-23 */
@@ -77,7 +147,7 @@ int project_valid(const project_t *p)
     int b, k;
     if (p->magic != PROJ_MAGIC || p->format != PROJ_FORMAT)
         return 0;
-    if (!advanced_valid(&p->advanced))
+    if (!advanced_valid(&p->advanced) || !modes_valid(&p->modes) || !mode_details_valid(&p->mode_details))
         return 0;
     if (p->chan > 15u || p->vel < 1u || p->vel > 127u || p->octave < -3 || p->octave > 3 ||
         p->program > 127u || p->bank >= NBANKS || p->root > 11u || p->scale >= NSCALES ||
@@ -131,7 +201,7 @@ int project_load(void)
 {
     int n;
     memset(&proj, 0, sizeof proj);
-    n = plat_store_load(OBJ_PROJ, &proj, sizeof proj);
+    n = project_store_load(OBJ_PROJ, &proj);
     /* Format 2 had no control metadata. Empty names and channel 0 preserve its behavior. */
     if (proj.format == 2u && (project_prefix_size(n, __builtin_offsetof(project_t, controls))
 #if PLAT_SMK37
@@ -160,6 +230,11 @@ int project_load(void)
         proj.format = PROJ_FORMAT;
         n = sizeof proj;
     }
+    if (proj.format == 5u && project_prefix_size(n, __builtin_offsetof(project_t, modes))) {
+        memset(&proj.modes, 0, sizeof proj.modes);
+        proj.format = PROJ_FORMAT;
+        n = sizeof proj;
+    }
     if (n == (int)sizeof proj && project_valid(&proj)) {
         if (proj.sound == SOUND_KEYS) {          /* an older project's "Keys": on, MIDI in not played */
             proj.sound = SOUND_IN;
@@ -171,4 +246,4 @@ int project_load(void)
     return -1;
 }
 
-int project_save(void) { return plat_store_save(OBJ_PROJ, &proj, sizeof proj); }
+int project_save(void) { return project_store_save(OBJ_PROJ, &proj); }

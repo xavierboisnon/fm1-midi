@@ -33,8 +33,8 @@ export class Client {
     async connect() {
         await Promise.all([this.input.open(), this.output.open()]);
         const info = await this.companion.hello();
-        if (info.extras?.editor !== "fm1-midi/2" || info.extras?.schema !== "configuration/2") {
-            this.close(); throw new Error("Firmware incompatible : le schéma FM1 MIDI v2 est requis.");
+        if (info.extras?.editor !== "fm1-midi/4" || info.extras?.schema !== "configuration/4") {
+            this.close(); throw new Error("Firmware incompatible : le schéma FM1 MIDI v4 est requis.");
         }
         return info.name as string;
     }

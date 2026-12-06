@@ -4,17 +4,18 @@ Référence : code `c05ed49`, vérifications du 2026-12-05. **[C]** source véri
 
 ## Entrées et modules [C]
 
-Application CTL-1 sur fm1-base, avec BSP épinglé. `app/app.c` assemble une compilation unity : `project.c` → `controls.c` → `advanced.c` → `configuration.c` → `engine.c` → `ui.c`. Préserver cet ordre.
+Application CTL-1 sur fm1-base, avec BSP épinglé. `app/app.c` assemble une compilation unity : `project.c` → `controls.c` → `modes.c` → `advanced.c` → `configuration.c` → `engine.c` → `ui.c`. Préserver cet ordre.
 
 | Chemin / symboles | Responsabilité |
 | --- | --- |
 | `app/app.h` : `project_t`, `advanced_config_t`, `NBANKS`, `APP_STORE_MAP` | Contrat plateforme, réglages, limites et carte des objets persistants |
 | `app/app.c` : `app_init()`, `app_frame()`, `app_input_only()`, `app_tick()`, `app_render()`, `ctl_send()` | Initialisation ; callbacks UI/entrées/tick/audio ; routage USB/BLE et synthé sous verrou |
-| `app/project.c` : `project_defaults()`, `project_valid()`, `project_load()`, `project_prefix_size()` | Validation, format natif 5, migrations 2/3/4, padding historique effacé avant lecture des champs ajoutés |
+| `app/project.c` : `project_defaults()`, `project_valid()`, `project_load()`, `project_prefix_size()` | Validation, format natif 7, migrations 2/3/4/5/6, padding historique effacé avant lecture des champs ajoutés |
 | `app/controls.c` : `control_configure_mode()`, `control_turn()`, `control_feedback()`, `control_activity` | Encodeurs : CC/canal/nom/mode, émission et suivi des valeurs/mouvements |
+| `app/modes.c` : `modes_switch()`, `modes_turn()`, `modes_master()`, `modes_binding()` | Huit overlays, affectations explicites ou conservées, sélecteurs globaux, couches de maintien ordonnées, valeurs/feedback séparés et pickup MASTER |
 | `app/advanced.c` : `switch_event()`, `advanced_turn()`, `advanced_poll()`, `advanced_panic()`, `advanced_lights()` | Propriété des relâchements, macros, accélération/rampes, feedback LED ; runtime séparé |
 | `app/configuration.c` : `configuration_pack/unpack()`, `configuration_apply()`, `profile_save/load()`, `app_file_*()` | Codec FMC2, activation validée, quatre emplacements, service fichiers companion |
-| `app/ui.c` : `input()`, `midi_in()`, `touch_events()`, `configuration_busy()`, `ui_configuration_loaded()` | Adaptation entrées physiques, écran, LEDs, navigation, autosave et actions CTL par défaut |
+| `app/ui.c` : `input()`, `midi_in()`, `touch_events()`, `configuration_busy()`, `ui_configuration_loaded()` | Adaptation entrées physiques, écran, LEDs, navigation, autosave et actions CTL par défaut ; `knob_control_mode()` résout le format effectif pour le texte et l’anneau LCD |
 | `app/engine.c` : `engine_tick()`, `engine_panic()` ; `app/dsp/gm.c`, `app/dsp/eas/` | Horloge/arpégiateur/séquenceur CTL et synthétiseur GM Sonivox conservés |
 | `app/host.c` : `app_host_cmd()`, `web_control_*()` | Commandes de scénarios host et passerelle WASM du panneau simple |
 | `base/include/plat.h`, `base/device/`, `base/bsp/` | Abstraction des entrées, MIDI, LCD, stockage et radio ; réutiliser ces interfaces |
@@ -37,11 +38,17 @@ Le build BLE JieLi standard réutilise le codec streaming `base/bt/ble/ble_midi.
 
 ## Persistance et protocole [C/T]
 
-`project_t` natif : **3 220 octets FM-1**, 3 260 SMK-37 ; maximum `PLAT_STORE_MAX` = 3 840. Objets originaux conservés : projet `PLAT_GLOB`, calibration `0xDC000`, Bluetooth `0xDE000`. Profils FM-1 : quatre paires A/B de 8 Kio à `0x97000`, `0x99000`, `0x9B000`, `0x9D000` ; SMK-37 : `0xC2000`, `0xC4000`, `0xC6000`, `0xC8000`.
+`project_t` natif v7 : **9 908 octets FM-1**, 9 944 SMK-37 ; charge utile flash maximale `PLAT_STORE_MAX` = 3 840. `project_store_save/load()` enveloppent le layout natif dans `FMP7` + taille u32 LE + paquets répétition/littéral (1–128 octets). Compression bornée avant toute écriture ; configuration trop volumineuse refusée sans activation. Le CRC et la transaction A/B restent ceux de fm1-base. Les anciens formats natifs 2–5 sont migrés avec modes désactivés ; les profils v5 sont également lisibles. Les enveloppes FMP6 (modes initiaux) sont migrées en préservant les affectations, sans accélération ni interpolation initialement, noms vides. Les nouveaux détails sont un suffixe natif séparé ; le padding de v6 est effacé avant leur initialisation. Objets originaux conservés : projet `PLAT_GLOB`, calibration `0xDC000`, Bluetooth `0xDE000`. Profils FM-1 : quatre paires A/B de 8 Kio à `0x97000`, `0x99000`, `0x9B000`, `0x9D000` ; SMK-37 : `0xC2000`, `0xC4000`, `0xC6000`, `0xC8000`.
 
-FMC2 : 3 134 octets explicites, indépendants du layout C. Ordre : magic[4], banque[1], 16 encodeurs[192], 4×41 actions[2 624], options encodeurs[64], 4 macros[232], nom profil[17]. Durées u16 little endian ; noms terminés par zéro. Identité `editor=fm1-midi/2;schema=configuration/2`. Companion `0x60`/`0x61`, CRC-32 ; fichier 0=`configuration.fmc`, fichiers 1–4=`profile-N.fmc` (taille nulle si absent).
+FMC4 : **9 820 octets** explicites, indépendants du layout C. Préfixe de contenu historique FMC2 : 3 134 octets (magic FMC4 à la place de FMC2). Ordre : magic[4], banque[1], 16 encodeurs[192], 4×41 actions[2 624], options encodeurs[64], 4 macros[232], nom profil[17]. Durées u16 little endian ; noms terminés par zéro. Suffixe modes : enabled/startup u8, seuil u16 LE, 8 noms de 9 octets, 41 sélecteurs de 2 octets, 8×49 affectations de 7 octets. Suffixe détails : 8×49 noms de 9 octets, puis 8×8 options encodeurs de 4 octets (rampe u16 LE, accélération et ignore-feedback u8). Identité `editor=fm1-midi/4;schema=configuration/4`. Imports FMC2/FMC3 conservés, export FMC4. Companion `0x60`/`0x61`, CRC-32 ; fichier 0=`configuration.fmc`, fichiers 1–4=`profile-N.fmc` (taille nulle si absent).
 
-Validation intégrale, sauvegarde avant activation ; un échec garde l'ancien projet. Deux buffers distincts lecture/écriture. Activation refusée si commandes tenues, lecture musicale ou macro active ; notes connues libérées lors d'un rappel de profil. JSON v2 `fm1-midi-configuration` ≤64 Kio, import v1 d'encodeurs pris en charge. L'échange exclut valeurs courantes/réglages CTL généraux ; les profils natifs conservent un projet complet.
+Validation intégrale, sauvegarde avant activation ; un échec garde l'ancien projet. Deux buffers distincts lecture/écriture. Activation refusée si commandes tenues, lecture musicale ou macro active ; notes connues libérées lors d'un rappel de profil. JSON v4 `fm1-midi-configuration` (imports v2/v3 migrés), ≤256 Kio, import v1 d'encodeurs pris en charge. L'échange exclut valeurs courantes/réglages CTL généraux ; les profils natifs conservent un projet complet.
+
+## Modes : runtime [C/T]
+
+Les huit modes sont des overlays distincts des quatre banques historiques. `mode_base[]` contient les propriétaires des affectations permanentes (255 = socle CTL/banque) ; `mode_owner[]` ajoute les maintiens actifs dans leur ordre d'enfoncement. Un mode n'écrit que ses entrées non KEEP. Les sélecteurs globaux sont traités avant les actions ordinaires ; HOME/REC restent réservés. Les valeurs 8×8 et le feedback LED 8×41 sont uniquement runtime. `advanced.c` garde la propriété des relâchements après résolution de l'affectation de mode. Les overrides continus ont leurs propres noms et options, avec les mêmes règles d'accélération/interpolation/feedback que les banques. `mode_ramps[8][8]` réside dans le pool ; `modes_poll()` émet au plus un pas par contrôle toutes les 10 ms si la file MIDI a de la place. Un changement de propriétaire annule les rampes du contrôle ; Conserver préserve le propriétaire et ses options. MASTER attend un croisement de cible et réarme le pickup au feedback. Navigation réassignée uniquement sur Play.
+
+Les candidats et buffers de codec sont placés dans `PLAT_POOL` pour éviter de grossir les piles matérielles. Les opérations de stockage sont sérialisées dans la boucle principale. Le format compressé est borné mais ne garantit pas que toute configuration valide et entièrement remplie puisse tenir ; l'échec laisse la configuration antérieure active.
 
 ## Budgets matériels observés [T]
 
