@@ -169,6 +169,9 @@ int advanced_turn(int bank, int knob, int delta, int exact)
     uint32_t now = plat_ms(), dt = now - ramps[bank][knob].turned;
     int multiplier = 1;
     ramps[bank][knob].turned = now;
+    /* Hardware polls can collect several detents: measure time per detent. */
+    uint32_t steps = delta < 0 ? 0u - (uint32_t)delta : (uint32_t)delta;
+    if (steps > 1) dt /= steps;
     if (!exact && e->acceleration != 1 && proj.control_modes[bank][knob] == CONTROL_ABSOLUTE) {
         if (dt < 15) multiplier = e->acceleration == 2 ? 3 : 6;
         else if (dt < 30) multiplier = e->acceleration == 2 ? 2 : 4;

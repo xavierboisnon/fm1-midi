@@ -49,6 +49,18 @@ static void modes_tests(void)
     assert(switch_event(3,1) && last_packet==0x643C9209u);
     switch_event(0,1);switch_event(0,0);
     assert(switch_event(3,0) && last_packet==0x003C8208u);
+    /* Batched detents keep CTL speed: 4 detents / 40 ms means 10 ms per detent. */
+    project_defaults();proj.modes.enabled=1;
+    proj.modes.bindings[0][0]=(mode_binding_t){.kind=MAP_CC,.number=20};
+    advanced_reset();test_now=10000;
+    modes_turn(0,1);test_now+=40;
+    modes_turn(0,4);assert(modes_value(0)==89);
+    test_now+=40;modes_turn(0,-4);assert(modes_value(0)==65);
+    proj.mode_details.encoders[0][0].acceleration=2;
+    test_now+=40;modes_turn(0,4);assert(modes_value(0)==77);
+    proj.mode_details.encoders[0][0].acceleration=1;
+    test_now+=40;modes_turn(0,4);assert(modes_value(0)==81);
+    test_now+=40;modes_turn_exact(0,4,1);assert(modes_value(0)==85);
     /* Same encoder options as classic: timing acceleration, bypass, ramps and feedback. */
     project_defaults();proj.modes.enabled=1;
     proj.modes.bindings[0][0]=(mode_binding_t){.kind=MAP_CC,.number=20,.channel=2};

@@ -109,6 +109,13 @@ static void advanced_tests(void)
     test_now+=100;advanced_turn(0,0,1,0);assert(proj.val[0][0]==1);
     test_now+=10;advanced_turn(0,0,1,0);assert(proj.val[0][0]==4);
     proj.control_modes[0][0]=CONTROL_REL_OFFSET;test_now+=1;advanced_turn(0,0,-1,0);assert(last_packet>>24==63);
+    /* Classic absolute controls also normalize batched hardware detents. */
+    proj.control_modes[0][0]=CONTROL_ABSOLUTE;
+    proj.advanced.encoders[0][0]=(encoder_options_t){0};
+    advanced_cancel_control(0,0);proj.val[0][0]=64;test_now+=1000;
+    advanced_turn(0,0,1,0);test_now+=40;
+    advanced_turn(0,0,4,0);assert(proj.val[0][0]==89);
+    test_now+=40;advanced_turn(0,0,-4,0);assert(proj.val[0][0]==65);
     /* Macros wait without blocking; replace/end/panic/disconnect release their owned notes. */
     s->type=SW_MACRO;s->number=0;
     macro_config_t *m=&proj.advanced.macros[0];m->count=3;

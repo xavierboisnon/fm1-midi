@@ -157,6 +157,9 @@ int modes_turn_exact(int control, int delta, int exact)
     const encoder_options_t *e=&proj.mode_details.encoders[owner][control];
     uint32_t now=plat_ms(), dt=now-mode_ramps[owner][control].turned;
     mode_ramps[owner][control].turned=now;
+    /* Hardware polls can collect several detents: measure time per detent. */
+    uint32_t steps = delta < 0 ? 0u - (uint32_t)delta : (uint32_t)delta;
+    if (steps > 1) dt /= steps;
     int multiplier=1;
     if (!exact && e->acceleration!=1 && b->kind==MAP_CC) {
         if (dt<15) multiplier=e->acceleration==2?3:6;

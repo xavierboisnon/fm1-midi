@@ -18,6 +18,20 @@ Une release exige trois composantes 0–99, correspondance avec `app/version.h`,
 
 **Prochaine étape :** recharger l’émulateur sans cache et poursuivre les essais en 0.1.0-dev. Une prochaine release numérotée ou un passage à 1.0.0 reste une décision explicite ; les changements en cours doivent être commités avant un éventuel tag. Pour reprendre : `PYTHON=.venv/bin/python sh build.sh --version`, puis les commandes de build/test en bas de ce document. Le splash est capturé par le host mais effacé pendant `boot()` avant le premier rendu visible du navigateur ; ne pas interpréter son absence à l’écran de l’émulateur comme un échec du versionnage.
 
+## Correctif accélération CTL — 2026-12-06 [C/T/U]
+
+[U] Après installation 0.1.0, l’utilisateur rapporte plusieurs tours nécessaires pour atteindre les extrêmes, contrairement au précédent firmware. [T] Lecture companion sans écriture de la configuration physique : encodeurs absolus, accélération rapide CTL, interpolation nulle ; modes activés, quatre premières affectations du mode initial en CC absolu rapide. Copie privée ignorée dans app/build/tests ; aucun réglage appareil modifié.
+
+[C/T] Défaut reproduit : advanced_turn et modes_turn_exact mesuraient le délai entre lots de crans sans le diviser par leur nombre, contrairement à accel() dans ui.c. Quatre crans reçus en 40 ms doivent utiliser 10 ms par cran (multiplicateur CTL x6), pas 40 ms (x2). Correctif appliqué aux deux chemins ; types relatifs et bypass exact conservent leur comportement. Ce défaut existe aussi dans le chemin classique antérieur ; le regroupement réel des crans sur l’appareil n’a pas été mesuré, donc le lien causal complet avec la différence entre les deux firmwares reste à confirmer physiquement.
+
+[T] Nouveau test classique échouant avant correction puis réussi ; tests de lots positifs/négatifs, mode doux, désactivé et bypass exact pour les overlays. Harness FM-1 et SMK37 réussis, suite applicative complète réussie (app/build/acceleration-tests.log), incluant builds host/web et scénarios. Simulations de mise à jour de la suite utilisent le paquet 0.1.0 existant, pas un firmware matériel corrigé. Aucun nouveau build matériel ni flash pour ce correctif. Prochaine étape : commiter le correctif puis préparer une nouvelle release et la valider sur le FM-1 avec approbation du paquet exact.
+
+## Release locale 0.1.0 préparée — 2026-12-06 [T]
+
+Tag annoté local `v0.1.0` sur `f5ea7d1cec08953f6e3cf5e55325cc7a9938e84b` ; aucune publication ni push. Package FM-1 BLE `app/build/ctl-0.1.0.fwsc`, identité `FM-1_6000100`, build `A0D18D82`, SHA-256 `a4f8deab7c2f10fd1f5084fb9cbba581f970722930ef8e545b29f47251297071`. Sidecar vérifié : release propre, version 0.1.0, commit et dépendances épinglées. Image 535 088 octets, RAM données 92 800/98 304, pool 279 048/344 064 ; contrôles linker/registres réussis. Deux avertissements de compilation : déclaration implicite de memmove et variable supply_t inutilisée ; aucune source modifiée.
+
+Sept tests de versionnage rejoués avec succès ; validation applicative/émulateur précédente réutilisée pour les mêmes sources. Simulations OTA et update-loader réussies sur ce paquet exact (alias canonique `ctl.fwsc` actualisé). Logs : `app/build/release-version-tests.log`, `release-0.1.0-hardware.log`, `release-0.1.0-ota.log`, `release-0.1.0-loader.log`. USB observé avant préparation : `FM-1_600 [running]`, port Felucca. Référence matérielle et accessibilité du backup réutilisées selon AGENTS.md. Compatibilité LCD conservée via le BSP inchangé. **Installation approuvée puis effectuée le 2026-12-06** : écriture 100 %, redémarrage, résultat `done: the FM-1 runs FM-1_6000100`. Vérification USB : `FM-1_6000100 [running]`, port Felucca. Lecture companion physique : **XKontrol 0.1.0**, protocole 3, éditeur fm1-midi/6 et configuration/6. La version runtime correspond au sidecar approuvé ; écran de démarrage et comportement MIDI/Loopy restent à observer par l’utilisateur. Aucun push ni publication GitHub.
+
 ## Sélection d’instrument : clavier complet — 2026-12-06 [C/T]
 
 Implémentation en source. Maintenir T1 (touche la plus à gauche) ouvre l’aide LCD ; chacune des 26 autres touches T2–T27 envoie une fois le CC commun avec sa valeur, sans message au relâchement. Toutes les touches sont proposées d’office, valeurs 1–26 par défaut, noms ASCII de cinq caractères. Les actions/sélecteurs de touches sont temporairement remplacés, les contrôles gardent leurs affectations. Pas de mode Instrument permanent. Chemin FM-1 uniquement, pas d’activation par le clavier SMK-37.
@@ -42,7 +56,7 @@ Format courant natif v9/FMP9 (10 120 octets FM-1, 10 156 SMK-37), FMC6/JSON v6 (
 
 Livrés par `5571816`, conservés dans `f471e85`. Huit overlays indépendants des quatre banques, sélecteurs globaux appui/maintien/hybride, couches ordonnées, LEDs, propriété des Note Off et pickup MASTER. Paramètres des encodeurs alignés sur le classique ; anneaux LCD résolus selon l’affectation effective. Utilisation : [EDITOR.md](EDITOR.md#huit-modes-de-contrôles) ; architecture et formats courants : [ARCHITECTURE.md](ARCHITECTURE.md). Les régressions sont incluses dans les 36 groupes ci-dessus ; cela ne valide pas leur fonctionnement matériel.
 
-Le firmware installé sur l’appareil reste celui de la section BLE ci-dessous. La copie de restauration du build `4B355ABD` est hors dépôt : `../firmware-backups/FM-1_600_BLE_4B355ABD_sources-813ffb9/`. Ne pas identifier un package récent avec un ancien rapport de build ; utiliser l’empreinte de la section courante.
+Le firmware installé sur l’appareil est désormais XKontrol 0.1.0 BLE, build A0D18D82, décrit dans la section release locale ci-dessus. La copie de restauration du build `4B355ABD` est hors dépôt : `../firmware-backups/FM-1_600_BLE_4B355ABD_sources-813ffb9/`. Ne pas identifier un package récent avec un ancien rapport de build ; utiliser l’empreinte de la section courante.
 
 ## Livré [C/T]
 
